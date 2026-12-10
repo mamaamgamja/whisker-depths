@@ -1,5 +1,9 @@
 # 위스커 뎁스 (Whisker Depths)
 
+## ▶ [브라우저에서 바로 플레이](https://mamaamgamja.github.io/whisker-depths/)
+
+`https://mamaamgamja.github.io/whisker-depths/` — 설치 없이 PC 브라우저(크롬·엣지·파이어폭스·사파리 최신)에서 실행. 키보드 필요.
+
 두 발로 걷는 고양이 **모루**가 노크턴이 삼킨 달방울을 되찾으러 매번 새로 짜이는 지하 미궁 3구역을 내려가는 탑다운 픽셀 아트 액션 로그라이크. HTML/CSS/JavaScript + WebGL2. 외부 런타임 라이브러리는 없다.
 
 ## 실행
