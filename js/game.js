@@ -43,6 +43,7 @@
       return {
         x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0, r: 5, fx: 0, fy: 1, aimx: 0, aimy: 1,
         hp: 5, maxHp: 5, up: {}, inv: 0, hurtT: 0, dead: false, deadT: 0, revived: false,
+        shards: 0, shardsTotal: 0,
         atk: { cd: 0, combo: 0, window: 0, t: 9, hitAt: -1, dir: 0, lunge: 0 },
         roll: { t: 0, charges: 1, regen: 0, dx: 0, dy: 1, recent: 0, perfectUsed: false, trail: 0 },
         pulse: { cd: 0, t: 9, r: 0, parried: false }, critT: 0, huntT: 0,
@@ -66,6 +67,8 @@
       // occupancy for light shadows (walls, pillars, void)
       const occ = new Uint8Array(W * H);
       for (let i = 0; i < W * H; i++) { const t = Z.tiles[i]; occ[i] = (t === T.WALL || t === T.PILLAR || t === T.VOID) ? 255 : 0; }
+      this.occ = occ;
+      this.buildSecret(Z);
       this.R.setOccupancy(W, H, occ);
       // per-room runtime state
       this.rooms = Z.rooms.map(r => ({ def: r, cleared: !(r.spawns && r.spawns.length) || r.role === 'start' || r.role === 'treasure' || r.role === 'heal', active: false, wave: -1, visited: false, seen: false, rewardTaken: false, chestOpen: false, bowlUsed: false }));
@@ -82,13 +85,14 @@
       const addL = (L, dim) => {
         const c = L.color || [1, 1, 1], k = (L.intensity || 1) * (dim || 1);
         const kind = L.kind || 'lamp';
-        const z2 = kind === 'torch' ? 34 : kind === 'moonwindow' ? 40 : kind === 'candle' ? 18 : 26;
+        const z2 = kind === 'torch' ? 34 : kind === 'moonwindow' || kind === 'frostlamp' ? 40 : kind === 'candle' ? 18 : 26;
         this.lightsStatic.push({ x: L.x * TS, y: L.y * TS, z: z2, r: (L.radius || 6) * TS, col: [c[0] * k, c[1] * k, c[2] * k], base: [c[0] * k, c[1] * k, c[2] * k], kind, flick: kind === 'torch' || kind === 'candle', room: L.room });
       };
       Z.rooms.forEach(r => (r.lights || []).forEach(L => addL(Object.assign({ room: r.id }, L))));
       (Z.corridorLights || []).forEach(L => addL(L, 0.8));
+      Z.rooms.forEach(r => { if (r.role === 'shop') addL({ x: r.cx + 0.5, y: r.cy + 0.9, color: [1, 0.76, 0.45], radius: 7, intensity: 0.95, kind: 'corridor', room: r.id }); if (r.role === 'secret') addL({ x: r.cx + 0.5, y: r.cy + 0.5, color: [0.85, 0.65, 1], radius: 5.5, intensity: 0.9, kind: 'corridor', room: r.id }); });
       this.entities = []; this.projs = []; this.parts = []; this.fx = []; this.clouds = []; this.pickups = []; this.texts = [];
-      this.boss = null; this.bell = null; this.darkness = 0; this.pulseGlow = 0;
+      this.clones = []; this.boss = null; this.bell = null; this.darkness = 0; this.pulseGlow = 0;
       // place player
       const p = this.player;
       p.x = p.px = (Z.start.x + 0.5) * TS; p.y = p.py = (Z.start.y + 0.5) * TS + 6;
@@ -99,6 +103,31 @@
       if (z > 0) p.hp = Math.min(p.maxHp, p.hp + 1);
       this.ui && this.ui.updateHud();
     }
+
+    // Secret room: until the cracked wall falls, the room is drawn as solid wall/void and its lights stay off.
+    buildSecret(Z) {
+      const W = this.W, H = this.H; this.secret = null; this.hide = new Uint8Array(W * H);
+      const s = Z.secretWall; if (!s) return;
+      const S = Z.rooms[s.room]; const isCrack = i => s.cells.some(([x, y]) => y * W + x === i);
+      s.cells.forEach(([x, y]) => { const i = y * W + x; this.gate[i] = 3; this.hide[i] = 2; this.occ[i] = 255; }); // 2 = drawn as wall
+      for (let y = S.y - 1; y <= S.y + S.h; y++) for (let x = S.x - 1; x <= S.x + S.w; x++) {
+        const i = y * W + x; if (isCrack(i)) continue;
+        let seen = false; // a shared wall cell stays visible from the host side
+        if (Z.roomId[i] !== s.room) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const j = i + dy * W + dx; if (this.walkable(x + dx, y + dy) && Z.roomId[j] !== s.room && !isCrack(j)) seen = true; }
+        if (!seen) this.hide[i] = 1; // 1 = drawn as void
+      }
+      const c = s.cells, cx = (c[0][0] + c[1][0] + 1) * 8, cy = (c[0][1] + c[1][1] + 1) * 8;
+      this.secret = { room: s.room, host: s.host, cells: c, x: cx, y: cy, open: false };
+    }
+    openSecret() {
+      const s = this.secret; if (!s || s.open) return; s.open = true;
+      s.cells.forEach(([x, y]) => { const i = y * this.W + x; this.gate[i] = 0; this.occ[i] = 0; this.burst((x + 0.5) * TS, (y + 0.5) * TS, [0.75, 0.68, 0.6], 14); });
+      this.hide.fill(0); this.R.setOccupancy(this.W, this.H, this.occ); this.rooms[s.room].seen = true; this.flowTick = -99;
+      this.shake = 6; this.A.sfx('crumble'); this.toast('벽이 무너졌다 — 비밀 방 발견!');
+    }
+    // tile as the player should SEE it (hidden secret room reads as wall/void)
+    lookAt(tx, ty) { if (this.inb(tx, ty)) { const h = this.hide[ty * this.W + tx]; if (h === 1) return T.VOID; if (h === 2) return T.WALL; } return this.tileAt(tx, ty); }
+    lookWalk(tx, ty) { const t = this.lookAt(tx, ty); return t === T.FLOOR || t === T.WATER || t === T.CORRIDOR; }
 
     // ================================================================ tiles / collision
     tileAt(tx, ty) { if (tx < 0 || ty < 0 || tx >= this.W || ty >= this.H) return T.VOID; return this.Z.tiles[ty * this.W + tx]; }
@@ -193,7 +222,7 @@
       p.inv = Math.max(0, p.inv - DT); p.atk.cd -= DT; p.atk.window -= DT; p.atk.t += DT; p.pulse.cd -= DT; p.pulse.t += DT;
       p.critT -= DT; p.huntT -= DT; p.roll.recent -= DT; p.hurtT -= DT; p.senseCd -= DT; p.slowT -= DT;
       const maxCh = 1 + this.lvl('twinroll');
-      if (p.roll.charges < maxCh) { p.roll.regen += DT; if (p.roll.regen >= 0.6) { p.roll.regen = 0; p.roll.charges++; } }
+      if (p.roll.charges < maxCh) { p.roll.regen += DT * (1 + 0.35 * this.lvl('reflex')); if (p.roll.regen >= 0.6) { p.roll.regen = 0; p.roll.charges++; } }
       // input direction
       let mx = 0, my = 0;
       if (this.key('KeyA') || this.key('ArrowLeft')) mx -= 1; if (this.key('KeyD') || this.key('ArrowRight')) mx += 1;
@@ -211,6 +240,10 @@
         p.roll.t -= DT;
         const sp = 215;
         this.moveEnt(p, p.roll.dx * sp * DT, 0); this.moveEnt(p, 0, p.roll.dy * sp * DT);
+        if (this.lvl('ghoststep')) for (const o of this.entities) if (!o.dead && !o.under && o.state !== 'spawn' && !p.roll.ghost.has(o) && len(o.x - p.x, o.y - p.y) < o.r + 9) {
+          p.roll.ghost.add(o); this.damageEnemy(o, 3, p.roll.dx, p.roll.dy, 'ghost');
+          if (!p.roll.refunded) { p.roll.refunded = true; p.roll.charges = Math.min(maxCh, p.roll.charges + 1); }
+        }
         p.roll.trail -= DT;
         if (p.roll.trail <= 0) {
           p.roll.trail = 0.09;
@@ -224,7 +257,8 @@
         if (this.press('Space', 'KeyK', 'KeyX', 'ShiftLeft') && p.roll.charges > 0) {
           p.roll.charges--; p.roll.t = 0.3; p.roll.perfectUsed = false; p.roll.trail = 0;
           const dx = ml ? mx : p.aimx, dy = ml ? my : p.aimy; p.roll.dx = dx; p.roll.dy = dy; p.fx = dx; p.fy = dy;
-          this.A.sfx('roll');
+          this.A.sfx('roll'); p.roll.ghost = new Set(); p.roll.refunded = false;
+          if (this.lvl('shadowcat')) this.clones.push({ x: p.x, y: p.y, t: 2, cd: 0.15, fx: dx, fy: dy });
           if (this.lvl('catnip')) this.clouds.push({ x: p.x, y: p.y, r: 26, t: 2.2 });
         }
         // move
@@ -255,6 +289,10 @@
         if (p.senseCd <= 0) { this.A.sfx('sense'); p.senseCd = 1.1; }
         if (best < 1.6 * TS) { bt.hidden = false; this.toast('수염이 함정을 찾아냈다!'); this.burst(bt.x, bt.y, [0.7, 1, 0.5], 8); }
       } else p.senseTarget = null;
+      const sc = this.secret; // cracked wall: same twitch, warmer chime, gold marker
+      this.secretNear = !!(sc && !sc.open && len(sc.x - p.x, sc.y - p.y) < 3.5 * TS && (this.curRoom === sc.host || this.curRoom < 0));
+      if (this.secretNear) { p.whisker = 0.2; if (p.senseCd <= 0) { this.A.sfx('sense2'); p.senseCd = 1.3; if (!sc.hinted) { sc.hinted = true; this.toast('벽 너머에서 바람이 샌다… 수염 파동(우클릭)을 써 보자'); } } }
+      p.hintCd = Math.max(0, (p.hintCd || 0) - DT);
       // tail follow-through chain
       const dirS = Math.abs(p.fx) > Math.abs(p.fy) * 1.2 ? 's' : p.fy > 0 ? 'f' : 'b';
       const back = dirS === 's' ? -Math.sign(p.fx) : 0;
@@ -276,6 +314,12 @@
       // pickups / interactables
       this.updateInteract();
       // hazards: water slow cosmetic, catnip clouds tick
+      for (const c of this.clones) {
+        c.t -= DT; c.cd -= DT; if (c.cd > 0) continue;
+        let best = null, bd = 40; for (const o of this.entities) if (!o.dead && !o.under && o.state !== 'spawn') { const q = len(o.x - c.x, o.y - c.y) - o.r; if (q < bd) { bd = q; best = o; } }
+        if (best) { c.cd = 0.35; c.fx = best.x - c.x; c.fy = best.y - c.y; this.fx.push({ kind: 'slash', x: c.x, y: c.y - 3, dir: Math.atan2(c.fy, c.fx), t: 0, life: 0.15, R: 21 }); this.damageEnemy(best, 1.2 * (1 + 0.3 * this.lvl('sharp')), 0, 0, 'melee'); }
+      }
+      this.clones = this.clones.filter(c => c.t > 0);
       for (const c of this.clouds) c.t -= DT; this.clouds = this.clouds.filter(c => c.t > 0);
     }
     markSeen(rid) { this.rooms[rid].seen = true; this.Z.edges.forEach(e => { if (e.a === rid) this.rooms[e.b].seen = true; if (e.b === rid) this.rooms[e.a].seen = true; }); }
@@ -295,7 +339,8 @@
       const spin = c === 3 && this.lvl('spin');
       const R = (spin ? 26 : 21) * (1 + 0.25 * this.lvl('longclaw'));
       const half = spin ? Math.PI : 1.15;
-      let dmg = [1, 1, 2][c - 1] * (1 + 0.3 * this.lvl('sharp')) * (spin ? 1.5 : 1);
+      let dmg = [1, 1, 2][c - 1] * (1 + 0.3 * this.lvl('sharp')) * (spin ? 1.5 : 1) * (c === 3 ? 1 + 0.5 * this.lvl('finisher') : 1);
+      if (this.lvl('keen') && this.rng() < 0.12 * this.lvl('keen')) { dmg *= 2; this.burst(p.x + p.aimx * 14, p.y + p.aimy * 14 - 4, [1, 0.8, 0.3], 6); }
       if (p.critT > 0) dmg *= 2; if (p.atk.pounce) dmg *= 2;
       if (this.dev.oneHit) dmg = 999;
       const cx = p.x, cy = p.y - 3;
@@ -303,21 +348,26 @@
       this.lastAttack = { x: cx, y: cy, R, dir: p.atk.dir, half, t: this.time };
       let hitAny = false;
       for (const e of this.entities) {
-        if (e.dead || e.state === 'spawn') continue;
+        if (e.dead || e.under || e.state === 'spawn') continue;
         if (inSector(e.x, e.y, cx, cy, R + e.r, p.atk.dir, half)) { this.damageEnemy(e, dmg, Math.cos(p.atk.dir), Math.sin(p.atk.dir), 'melee'); hitAny = true; }
       }
       if (c === 3 && this.lvl('yarn')) {
         const n = this.lvl('yarn');
         for (let i = 0; i < n; i++) { const a = p.atk.dir + (i - (n - 1) / 2) * 0.25; this.projs.push({ x: cx, y: p.y, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, r: 4, spr: 'proj_yarn', life: 1.2, dmg: 2, friendly: true, hits: new Set(), light: [1, 0.4, 0.6] }); }
       }
+      if (this.lvl('endless')) this.projs.push({ x: cx, y: p.y, vx: Math.cos(p.atk.dir) * 185, vy: Math.sin(p.atk.dir) * 185, r: 4, spr: 'proj_yarn', life: 1.1, dmg: 1, friendly: true, bounce: 1, hits: new Set(), light: [1, 0.4, 0.6] });
+      if (c === 3 && this.lvl('moonchime')) {
+        this.fx.push({ kind: 'ring', x: p.x, y: p.y, t: 0, life: 0.35, R: 46, col: [1, 0.9, 0.5] }); this.A.sfx('chime');
+        for (const o of this.entities) if (!o.dead && !o.under && o.state !== 'spawn' && len(o.x - p.x, o.y - p.y) < 46 + o.r && (o.chimeAt || -9) < this.time - 3) { o.chimeAt = this.time; this.stagger(o, 0.8); }
+      }
       if (hitAny) { this.hitstop = 0.045; this.shake = Math.max(this.shake, 2); }
     }
     damageEnemy(e, dmg, kx, ky, src) {
-      if (e.dead || e.state === 'spawn') return;
+      if (e.dead || e.under || e.state === 'spawn') return;
       if (e.state === 'stun' && this.lvl('startle')) dmg *= 1.75;
       e.hp -= dmg; e.flash = 0.1; e.lastHit = this.time;
       if (this.lvl('bleed') && (src === 'melee' || src === 'yarn')) e.bleed = { t: 2, dps: this.lvl('bleed') };
-      const kb = e.def.ai === 'boss' || e.elite ? 0.25 : e.def.ai === 'brute' ? 0.5 : 1;
+      const kb = e.def.ai === 'boss' || e.def.mini || e.elite ? 0.25 : e.def.ai === 'brute' ? 0.5 : 1;
       e.kx = (e.kx || 0) + kx * 140 * kb; e.ky = (e.ky || 0) + ky * 140 * kb;
       if (src !== 'bleed') { this.A.sfx('hit'); this.burst(e.x, e.y - 6, [1, 1, 1], 4); }
       if (e.hp <= 0) this.killEnemy(e);
@@ -327,6 +377,23 @@
       this.A.sfx('kill');
       this.burst(e.x, e.y - 6, e.def.light || [0.75, 0.85, 1], 14, true);
       if (e.def.ai === 'boss') this.bossDefeated(e);
+      else {
+        const E = WD.ECON; this.dropShards(e.x, e.y, e.def.mini ? E.mini : e.elite ? E.elite : e.summoned || this.rng() > E.dropChance ? 0 : E.drop, e.room);
+        if (e.def.mini) { this.boss = null; this.shake = 9; this.flash = 0.5; this.flashCol = [1, 0.95, 0.8]; this.A.sfx('bossroar'); this.A.setMusic('zone', this.zoneIndex); this.toast(`${e.def.name}을(를) 쓰러뜨렸다!`.replace('대왕을(를)', '대왕을').replace('두목을(를)', '두목을').replace('거인을(를)', '거인을').replace('뻐꾸기을(를)', '뻐꾸기를')); this.ui && this.ui.updateHud(); }
+      }
+    }
+    // interrupt an enemy; bosses and minibosses resist repeated staggers
+    stagger(e, dur) {
+      const big = e.def.ai === 'boss' || e.def.mini;
+      if (big && e.stunResist > 0) return false;
+      if (e.under) { e.under = false; }
+      e.state = 'stun'; e.t = 0; e.stunT = dur; e.tele = null; e.hands = null; e.stunResist = big ? 7 : 0; return true;
+    }
+    dropShards(x, y, n, room) { for (let i = 0; i < n; i++) { const a = this.fxr() * TAU, s = 20 + this.fxr() * 45; this.pickups.push({ kind: 'shard', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0, room }); } }
+    gainShard(n) {
+      const p = this.player; p.magpie = (p.magpie || 0) + 0.25 * this.lvl('magpie') * n; if (p.magpie >= 1) { n += Math.floor(p.magpie); p.magpie %= 1; }
+      p.shards += n; const before = Math.floor(p.shardsTotal / 20); p.shardsTotal += n;
+      if (this.lvl('dreameater') && Math.floor(p.shardsTotal / 20) > before && p.hp < p.maxHp) { p.hp++; this.A.sfx('heal'); this.toast('꿈 먹는 고양이: 체력 +1'); }
     }
     whiskerPulse() {
       const p = this.player, ws = this.lvl('widesense');
@@ -337,19 +404,28 @@
       const rid = this.curRoom; let n = 0;
       for (const t of this.traps) if (t.hidden && (rid >= 0 ? t.room === rid : len(t.x - p.x, t.y - p.y) < p.pulse.r * 2)) { t.hidden = false; n++; this.burst(t.x, t.y, [0.7, 1, 0.5], 5); }
       if (n) this.toast(`수염 파동: 숨은 함정 ${n}개 발견`);
-      let parried = 0;
+      let parried = 0, pulled = false;
+      if (this.secretNear) this.openSecret();
+      if (this.lvl('thunder')) { // chain lightning hops to the nearest unhit enemy
+        let fx = p.x, fy = p.y; const done = new Set();
+        for (let h = 0; h < 6; h++) {
+          let best = null, bd = h ? 90 : p.pulse.r;
+          for (const o of this.entities) { if (o.dead || o.under || o.state === 'spawn' || done.has(o)) continue; const q = len(o.x - fx, o.y - fy); if (q < bd) { bd = q; best = o; } }
+          if (!best) break; done.add(best); this.fx.push({ kind: 'bolt', x: fx, y: fy, dir: Math.atan2(best.y - fy, best.x - fx), len: bd, t: 0, life: 0.28 });
+          fx = best.x; fy = best.y; this.damageEnemy(best, 5, 0, 0, 'bolt');
+        }
+        if (done.size) this.A.sfx('bolt');
+      }
       for (const e of this.entities) {
         if (e.dead) continue; const d = len(e.x - p.x, e.y - p.y);
         if (d > p.pulse.r + e.r) continue;
-        if (e.state === 'windup' || e.state === 'blinkout') {
-          if (e.def.ai === 'boss') { if (e.stunResist <= 0) { e.state = 'stun'; e.t = 0; e.stunT = 1.5; e.stunResist = 9; e.tele = null; parried++; } }
-          else { e.state = 'stun'; e.t = 0; e.stunT = 1.2; e.tele = null; parried++; }
-        }
+        if (e.under) { e.stunResist = 0; this.stagger(e, 2.2); parried++; pulled = true; this.burst(e.x, e.y, [0.55, 0.42, 0.33], 18); this.toast('두더지 대왕을 땅에서 끌어냈다!'); }
+        else if (e.state === 'windup' || e.state === 'blinkout') { if (this.stagger(e, e.def.ai === 'boss' || e.def.mini ? 1.5 : 1.2)) parried++; }
         if (this.lvl('shock')) this.damageEnemy(e, 3 * this.lvl('shock'), (e.x - p.x) / (d || 1), (e.y - p.y) / (d || 1));
       }
       for (const pr of this.projs) if (!pr.friendly && len(pr.x - p.x, pr.y - p.y) < p.pulse.r) { pr.life = 0; this.burst(pr.x, pr.y, [0.6, 1, 0.8], 3); }
       if (parried) {
-        this.A.sfx('parry'); this.toast(parried > 1 ? `깜짝 놀람! ×${parried}` : '깜짝 놀람!'); this.hitstop = 0.08;
+        this.A.sfx('parry'); if (!pulled) this.toast(parried > 1 ? `깜짝 놀람! ×${parried}` : '깜짝 놀람!'); this.hitstop = 0.08;
         if (this.lvl('purr') && p.hp < p.maxHp) { p.hp++; this.texts.push({ x: p.x, y: p.y - 20, s: '+1', t: 1 }); this.A.sfx('heal'); }
       }
       if (this.lvl('hunt')) p.huntT = 3;
@@ -362,7 +438,7 @@
         return false;
       }
       if (p.inv > 0 || this.dev.god) return false;
-      p.hp -= dmg; p.inv = 0.9; p.hurtT = 0.25;
+      p.hp -= dmg; p.inv = 0.9 + 0.4 * this.lvl('fluff'); p.hurtT = 0.25;
       const dx = p.x - sx, dy = p.y - sy, d = len(dx, dy) || 1;
       this.moveEnt(p, dx / d * 8, 0); this.moveEnt(p, 0, dy / d * 8);
       this.shake = 5; this.hitstop = 0.07; this.flash = 0.25; this.flashCol = [0.8, 0.1, 0.15];
@@ -405,7 +481,8 @@
       const rs = this.rooms[rid], r = rs.def; rs.active = true;
       (r.doors || []).forEach(d => this.gate[d.y * this.W + d.x] = 1);
       this.A.sfx('door');
-      if (r.role === 'boss') { this.A.setMusic('boss', 2); this.ui && this.ui.bossIntro(); }
+      if (r.role === 'exit') { this.A.setMusic('boss', this.zoneIndex); this.toast(WD.ENEMIES[r.spawns[0][0].type].name); }
+      if (r.role === 'boss') { this.A.setMusic('boss', this.zoneIndex); this.ui && this.ui.bossIntro(); }
       this.spawnWave(rid, 0);
     }
     spawnWave(rid, w) {
@@ -417,12 +494,12 @@
       const def = WD.ENEMIES[spec.type] || WD.ENEMIES.rat;
       const r = this.rooms[rid] ? this.rooms[rid].def : null;
       const diff = r ? (r.difficulty || 0) : 0;
-      const scale = (1 + 0.38 * this.zoneIndex + 0.35 * diff) * (spec.elite ? 2.4 : 1);
-      const hp = def.ai === 'boss' ? def.hp : Math.round(def.hp * scale);
+      const scale = (1 + 0.34 * this.zoneIndex + 0.35 * diff) * (spec.elite ? 2.4 : 1);
+      const hp = def.ai === 'boss' || def.mini ? def.hp : Math.round(def.hp * scale);
       const e = { type: spec.type, def, elite: !!spec.elite, x: (spec.x + 0.5) * TS, y: (spec.y + 0.5) * TS, px: 0, py: 0, r: def.r + (spec.elite ? 2 : 0), hp, maxHp: hp, fly: !!def.fly,
         state: 'spawn', t: 0, cd: 0.6 + this.rng() * 0.8, room: rid, flash: 0, ax: 0, ay: 1, kx: 0, ky: 0, tele: null, stunResist: 0, seed: this.rng(), z: def.fly ? 10 : 0 };
       e.px = e.x; e.py = e.y;
-      if (def.ai === 'boss') { e.phase = 1; e.pattern = 0; e.z = 18; this.boss = e; }
+      if (def.ai === 'boss' || def.mini) { e.phase = 1; e.pattern = 0; e.z = def.fly ? 18 : 0; this.boss = e; this.ui && this.ui.updateHud(); }
       this.entities.push(e); return e;
     }
     clearRoom(rid) {
@@ -432,6 +509,7 @@
       // shortcuts guarded by this room open
       this.openShortcuts(rid);
       this.entities = this.entities.filter(e => !e.dead);
+      this.pickups.forEach(k => { if (k.kind === 'shard') k.pull = true; });
       if (r.role === 'boss') return;
       this.toast(r.role === 'exit' ? '수호자를 물리쳤다 — 계단이 열렸다' : '방을 정리했다');
       // reward: seeded candidates
@@ -439,6 +517,7 @@
       const rng = mulberry32(r.rewardSeed >>> 0);
       const oy = r.role === 'exit' ? -3 * TS : 0;
       if (rng() < 0.3 || r.role === 'elite') { const [hx, hy] = this.nearestFloor((r.cx + 0.5) * TS + 16, (r.cy + 0.5) * TS + oy, rid); this.pickups.push({ kind: 'heart', x: hx, y: hy, t: 0, room: rid }); }
+      if (r.role === 'combat' && r.difficulty >= 0.3 && rng() >= WD.ECON.choiceChance) { this.dropShards((r.cx + 0.5) * TS, (r.cy + 0.5) * TS, WD.ECON.roomBundle, rid); this.pickups.forEach(k => { if (k.kind === 'shard') k.pull = true; }); return; }
       { const [ox, oy2] = this.nearestFloor((r.cx + 0.5) * TS, (r.cy + 0.5) * TS + oy, rid); this.pickups.push({ kind: 'reward', x: ox, y: oy2, rare, room: rid, t: 0 }); }
     }
     // nearest walkable room tile centre to a pixel position (pickups must never sit in pillars/walls)
@@ -453,6 +532,51 @@
       return best || [x, y];
     }
     openShortcuts(rid) { this.shortcuts.forEach(s => { if (!s.open && s.e.gateRoom === rid) { s.open = true; s.e.gate.forEach(([x, y]) => this.gate[y * this.W + x] = 0); this.toast('지름길 철창이 열렸다'); this.A.sfx('door'); } }); }
+    // Seeded legendary roll for a room; null if the roll misses or every legend is owned.
+    legendFor(room, chance, salt) {
+      const rng = mulberry32(mix32(room.rewardSeed >>> 0, 900 + salt)); if (rng() >= chance) return null;
+      const order = WD.LEGENDS.map(u => ({ u, k: rng() })).sort((a, b) => a.k - b.k).map(o => o.u);
+      return order.find(u => !this.lvl(u.id)) || null;
+    }
+    // Shop stock is fixed by the room seed (maxed upgrades are skipped in seeded order) the first time you walk in.
+    stockShop(rid) {
+      const rs = this.rooms[rid], r = rs.def, g = 1 + WD.ECON.priceGrowth * this.zoneIndex; if (rs.stock) return;
+      const P = Object.fromEntries(Object.entries(WD.ECON.price).map(([k, v]) => [k, Math.round(v * g)]));
+      const rng = mulberry32(mix32(r.rewardSeed >>> 0, 55));
+      const order = WD.UPGRADES.map(u => ({ u, k: rng() })).sort((a, b) => a.k - b.k).map(o => o.u).filter(u => this.lvl(u.id) < u.max);
+      const take = f => { const i = order.findIndex(f); return i < 0 ? null : order.splice(i, 1)[0]; };
+      const w = [], add = (u, price) => { if (u) w.push({ u, price }); };
+      add(take(u => !u.rare), P.common); add(take(u => u.rare), P.rare); w.push({ heal: 2, price: P.heal });
+      const L = this.legendFor(r, WD.ECON.legendShop, 3); if (L) add(L, P.legend); else add(take(u => u.rare), P.rare);
+      const x0 = -(w.length - 1) / 2; rs.stock = w.map((it, i) => Object.assign(it, { x: (r.cx + 0.5 + (x0 + i) * 2) * TS, y: (r.cy + 1.5) * TS, sold: false, away: true }));
+    }
+    updateShop(rs) {
+      const p = this.player, E = rs.def; this.stockShop(E.id);
+      for (const it of rs.stock) {
+        const d = len(it.x - p.x, it.y - p.y); if (d > 17) it.away = true;
+        if (it.sold || !it.away || d > 12) continue;
+        it.away = false; this.state = 'reward';
+        const name = it.u ? it.u.name : '따뜻한 우유병', desc = it.u ? it.u.desc : '체력 2 회복.', short = it.price - p.shards;
+        const full = !it.u && p.hp >= p.maxHp, own = it.u && this.lvl(it.u.id) >= it.u.max;
+        const note = own ? ' (이미 최대 단계)' : full ? ' (체력이 가득 찼다)' : short > 0 ? ` (꿈조각 ${short}개 부족)` : '';
+        this.ui.showChoices(`보리의 상점 — 꿈조각 ${p.shards}개`, [
+          { title: `${name} · ${it.price}개`, desc: desc + note, cat: it.u ? it.u.cat : 'body', rare: it.u && it.u.rare && !it.u.legend, legend: it.u && it.u.legend },
+          { title: '그만두기', desc: '진열대에서 물러난다.', cat: 'body' }], i => {
+          this.state = 'play'; if (i) return;
+          if (own || full) return this.toast(own ? '이미 최대 단계다' : '체력이 가득 찼다');
+          if (p.shards < it.price) return this.toast(`꿈조각이 ${it.price - p.shards}개 모자라다`);
+          p.shards -= it.price; it.sold = true; this.A.sfx('buy'); this.stats.bought = (this.stats.bought || 0) + 1;
+          if (it.u) this.applyUpgrade(it.u); else p.hp = Math.min(p.maxHp, p.hp + it.heal);
+          this.toast('보리: "좋은 꿈 꾸게나."'); this.ui.updateHud();
+        });
+        return;
+      }
+    }
+    drawShop(r, rx, ry, sorted) {
+      const R = this.R, A = WD.Atlas.regions, rs = this.rooms[r.id];
+      sorted.push({ k: ry - 12, f: () => R.quad(A.bori, rx, ry - 12 - ((this.time % 3) < 0.6 ? 1 : 0)) });
+      (rs.stock || []).forEach(it => sorted.push({ k: it.y, f: () => { R.quad(A.pedestal, it.x, it.y); if (!it.sold) R.quad(A[it.u ? 'ware_' + it.u.cat : 'ware_heal'], it.x, it.y - 9 - Math.round(Math.sin(this.time * 3 + it.x) + 1), it.u && it.u.legend ? { r: 1.3, g: 1.1, b: 0.7 } : null); } }));
+    }
     rewardChoices(room, rare) {
       // Candidates come only from the room's seed: same seed => same offers. Maxed upgrades are skipped
       // in the same seeded order, so offers differ only when the build already owns the max level.
@@ -471,19 +595,27 @@
       if (u.id === 'twinroll') p.roll.charges++;
       this.A.sfx('pick'); this.ui && this.ui.updateHud();
     }
-    offerUpgrades(room, rare, title) {
+    offerUpgrades(room, rare, title, legendChance) {
       const ch = this.rewardChoices(room, rare);
-      if (!ch.length) { this.toast('더 받을 수 있는 강화가 없다'); return; }
+      const L = legendChance ? this.legendFor(room, legendChance, 1) : null;
+      if (L) { if (ch.length >= 3) ch[2] = L; else ch.push(L); this.A.sfx('legend'); }
+      if (!ch.length) { this.dropShards(this.player.x, this.player.y, 10, room.id); this.toast('더 받을 강화가 없어 꿈조각으로 바뀌었다'); return; }
       this.state = 'reward';
-      this.ui.showChoices(title, ch.map(u => ({ title: u.name, desc: u.desc, cat: u.cat, lvl: this.lvl(u.id), max: u.max, rare: u.rare })), i => { this.applyUpgrade(ch[i]); this.state = 'play'; });
+      this.ui.showChoices(title, ch.map(u => ({ title: u.name, desc: u.desc, cat: u.cat, lvl: this.lvl(u.id), max: u.max, rare: u.rare && !u.legend, legend: u.legend })), i => { this.applyUpgrade(ch[i]); this.state = 'play'; });
     }
     updateInteract() {
       const p = this.player;
       for (const k of this.pickups) {
         k.t += DT; if (k.taken) continue;
-        if (len(k.x - p.x, k.y - p.y) > 12) continue;
-        if (k.kind === 'heart') { if (p.hp < p.maxHp) { p.hp++; k.taken = true; this.A.sfx('heal'); this.ui.updateHud(); } }
-        else if (k.kind === 'reward') { k.taken = true; const r = this.rooms[k.room].def; this.offerUpgrades(r, k.rare, k.rare ? '꿈 조각 — 희귀 강화' : '꿈 조각 — 강화 선택'); }
+        const kd = len(k.x - p.x, k.y - p.y);
+        if (k.kind === 'shard') {
+          if (k.t > 0.35 && (k.pull || kd < 52 + 30 * this.lvl('magpie'))) { const v = Math.min(kd, (k.pull ? 230 : 170) * DT); k.x += (p.x - k.x) / (kd || 1) * v; k.y += (p.y - k.y) / (kd || 1) * v; if (kd < 10) { k.taken = true; this.gainShard(1); this.A.sfx('shard'); } }
+          else if (k.vx || k.vy) { const nx = k.x + k.vx * DT, ny = k.y + k.vy * DT; if (!this.blocked(Math.floor(nx / TS), Math.floor(ny / TS), false)) { k.x = nx; k.y = ny; } k.vx *= 0.9; k.vy *= 0.9; }
+          continue;
+        }
+        if (kd > 12) continue;
+        if (k.kind === 'heart') { if (p.hp < p.maxHp) { p.hp++; k.taken = true; this.A.sfx('heal'); this.ui.updateHud(); } else if (p.hintCd <= 0) { p.hintCd = 2.5; this.toast('체력이 가득 찼다 — 하트는 남겨 두어도 된다'); } }
+        else if (k.kind === 'reward') { k.taken = true; const r = this.rooms[k.room].def; this.offerUpgrades(r, k.rare, k.rare ? '꿈 조각 — 희귀 강화' : '꿈 조각 — 강화 선택', r.role === 'exit' ? WD.ECON.legendMini : 0); }
       }
       this.pickups = this.pickups.filter(k => !k.taken);
       const rid = this.curRoom; if (rid < 0) return;
@@ -492,6 +624,11 @@
         rs.chestOpen = true; this.A.sfx('chest'); this.burst(cx, cy - 8, [1, 0.85, 0.3], 16, true);
         this.offerUpgrades(r, true, '보물 상자 — 희귀 강화');
       }
+      if (r.role === 'secret' && !rs.chestOpen && len(cx - p.x, cy - p.y) < 14) {
+        rs.chestOpen = true; this.A.sfx('chest'); this.burst(cx, cy - 8, [0.8, 0.65, 1], 18, true); this.dropShards(cx, cy, WD.ECON.secret, rid); this.stats.secrets = (this.stats.secrets || 0) + 1;
+        this.offerUpgrades(r, true, '비밀 상자 — 잊힌 꿈', WD.ECON.legendSecret);
+      }
+      if (r.role === 'shop') { this.updateShop(rs); if (this.state !== 'play') return; }
       if (r.role === 'heal' && !rs.bowlUsed && len(cx - p.x, cy - p.y) < 14) {
         rs.bowlUsed = true; this.state = 'reward';
         this.ui.showChoices('따뜻한 우유 그릇', [
@@ -503,12 +640,17 @@
           this.A.sfx('heal'); this.state = 'play'; this.ui.updateHud();
         });
       }
-      if (r.role === 'exit' && rs.cleared && r.stairs && !this.pickups.some(k => k.kind === 'reward' && k.room === rid) && len((r.stairs.x + 0.5) * TS - p.x, (r.stairs.y + 0.5) * TS - p.y) < 13) this.descend();
+      if (r.role === 'exit' && r.stairs && !rs.cleared && p.hintCd <= 0 && len((r.stairs.x + 0.5) * TS - p.x, (r.stairs.y + 0.5) * TS - p.y) < 14) { p.hintCd = 5; this.toast('수호자를 먼저 물리쳐야 계단이 열린다'); }
+      if (r.role === 'exit' && r.stairs && rs.cleared && len((r.stairs.x + 0.5) * TS - p.x, (r.stairs.y + 0.5) * TS - p.y) < 20) {
+        if (!this.pickups.some(k => k.kind === 'reward' && k.room === rid)) this.descend();
+        else if (p.hintCd <= 0) { p.hintCd = 2.5; this.toast('빛나는 보상 구슬을 먼저 챙기세요 (계단 위쪽)'); }
+      }
       if (this.bell && !this.bell.rung && len(this.bell.x - p.x, this.bell.y - p.y) < 14) this.ringBell();
     }
     descend() {
       if (this.state !== 'play') return;
       this.state = 'transition'; this.A.sfx('stairs');
+      this.pickups.forEach(k => { if (k.kind === 'shard') this.player.shards++; }); // never lose dropped shards on the stairs
       this.ui.fade(() => {
         this.loadZone(this.zoneIndex + 1); this.A.setMusic('zone', this.zoneIndex);
         this.state = 'zonecard';
@@ -538,7 +680,7 @@
       // separation
       const E = this.entities;
       for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++) {
-        const a = E[i], b = E[j]; if (a.dead || b.dead) continue;
+        const a = E[i], b = E[j]; if (a.dead || b.dead || a.under || b.under) continue;
         const dx = b.x - a.x, dy = b.y - a.y, d = len(dx, dy), m = a.r + b.r;
         if (d > 0 && d < m) { const push = (m - d) * 0.5; this.moveEnt(a, -dx / d * push * 0.5, -dy / d * push * 0.5); this.moveEnt(b, dx / d * push * 0.5, dy / d * push * 0.5); }
       }
@@ -563,14 +705,20 @@
         pr.life -= DT; if (pr.life <= 0) continue;
         const sl = pr.friendly ? 1 : this.clouds.some(c => len(c.x - pr.x, c.y - pr.y) < c.r) ? 0.5 : 1;
         pr.x += pr.vx * DT * sl; pr.y += pr.vy * DT * sl;
+        if (pr.bounce > 0 && this.blocked(Math.floor(pr.x / TS), Math.floor(pr.y / TS), true)) {
+          pr.bounce--; const ox = pr.x - pr.vx * DT * sl, oy = pr.y - pr.vy * DT * sl;
+          if (this.blocked(Math.floor(pr.x / TS), Math.floor(oy / TS), true)) pr.vx = -pr.vx; else pr.vy = -pr.vy;
+          pr.x = ox; pr.y = oy; pr.hits = new Set(); continue;
+        }
         if (this.blocked(Math.floor(pr.x / TS), Math.floor(pr.y / TS), true)) { pr.life = 0; this.burst(pr.x, pr.y, pr.light || [1, 1, 1], 3); continue; }
         if (pr.friendly) {
-          for (const e of this.entities) if (!e.dead && e.state !== 'spawn' && !pr.hits.has(e) && len(e.x - pr.x, e.y - pr.y) < e.r + pr.r) { pr.hits.add(e); this.damageEnemy(e, pr.dmg * (1 + 0.3 * this.lvl('sharp')), pr.vx / 190, pr.vy / 190, 'yarn'); }
+          for (const e of this.entities) if (!e.dead && !e.under && e.state !== 'spawn' && !pr.hits.has(e) && len(e.x - pr.x, e.y - pr.y) < e.r + pr.r) { pr.hits.add(e); this.damageEnemy(e, pr.dmg * (1 + 0.3 * this.lvl('sharp')), pr.vx / 190, pr.vy / 190, 'yarn'); }
         } else if (len(p.x - pr.x, p.y - pr.y) < p.r + pr.r) { if (this.hurtPlayer(pr.dmg, pr.x, pr.y)) pr.life = 0; }
       }
       this.projs = this.projs.filter(p => p.life > 0);
     }
     updateTraps() {
+      const blast = t => t.type === 'rune' || t.type === 'spore'; // area traps share one behaviour
       const p = this.player;
       const onTile = (t, x, y) => Math.floor(x / TS) === t.tx && Math.floor(y / TS) === t.ty;
       for (const t of this.traps) {
@@ -594,20 +742,29 @@
           if (!trig) for (const e of this.entities) if (!e.dead && !e.fly && e.state !== 'spawn' && onTile(t, e.x, e.y)) trig = true;
           if (trig) { t.state = 'arm'; t.t = 0; this.A.sfx('trap'); if (t.hidden) { t.hidden = false; } }
         } else if (t.state === 'arm') {
-          const at = t.type === 'rune' ? 0.55 : 0.4; t.prog = t.t / at;
+          const at = blast(t) ? 0.55 : 0.4; t.prog = t.t / at;
           if (t.t >= at) {
             t.state = 'fire'; t.t = 0;
-            const R = t.type === 'rune' ? 22 : 10;
-            const hitP = t.type === 'rune' ? len(p.x - t.x, p.y - t.y) < R : onTile(t, p.x, p.y);
+            const R = blast(t) ? 22 : 10;
+            const hitP = blast(t) ? len(p.x - t.x, p.y - t.y) < R : onTile(t, p.x, p.y);
             if (hitP) this.hurtPlayer(1, t.x, t.y);
-            for (const e of this.entities) if (!e.dead && !e.fly && (t.type === 'rune' ? len(e.x - t.x, e.y - t.y) < R : onTile(t, e.x, e.y))) this.damageEnemy(e, 4, 0, 0);
-            if (t.type === 'rune') { this.fx.push({ kind: 'ring', x: t.x, y: t.y, t: 0, life: 0.3, R, col: [0.6, 0.8, 1] }); this.burst(t.x, t.y, [0.6, 0.8, 1], 10, true); }
+            for (const e of this.entities) if (!e.dead && !e.fly && (blast(t) ? len(e.x - t.x, e.y - t.y) < R : onTile(t, e.x, e.y))) this.damageEnemy(e, 4, 0, 0);
+            if (blast(t)) { this.fx.push({ kind: 'ring', x: t.x, y: t.y, t: 0, life: 0.3, R, col: t.type === 'spore' ? [0.6, 1, 0.45] : [0.6, 0.8, 1] }); this.burst(t.x, t.y, t.type === 'spore' ? [0.7, 1, 0.5] : [0.6, 0.8, 1], 10, true); }
           }
-        } else if (t.state === 'fire') { if (t.t > 0.6) { t.state = 'idle'; t.cd = t.type === 'rune' ? 3 : 0.8; } }
+        } else if (t.state === 'fire') { if (t.t > 0.6) { t.state = 'idle'; t.cd = blast(t) ? 3 : 0.8; } }
       }
     }
 
     // ================================================================ boss
+    // shared strike helpers: damage always resolves where the telegraph was drawn
+    slamAt(x, y, R, col) { const p = this.player; this.A.sfx('slam'); this.shake = 6; this.fx.push({ kind: 'ring', x, y, t: 0, life: 0.25, R, col }); this.dust(x, y, 12); if (len(p.x - x, p.y - y) < R + p.r) this.hurtPlayer(1, x, y); }
+    spotsNear(e, n, r) { const out = []; for (let k = 0; k < 24 && out.length < n; k++) { const a = this.rng() * TAU, x = e.x + Math.cos(a) * r, y = e.y + Math.sin(a) * r; if (!this.blocked(Math.floor(x / TS), Math.floor(y / TS), false) && this.roomAtPx(x, y) === e.room) out.push([x, y]); } return out; }
+    summon(type, q, room) { const m = this.makeEnemy({ type, x: Math.floor(q[0] / TS), y: Math.floor(q[1] / TS) }, room); m.summoned = true; return m; }
+    aimCandle(e, p, rage) {
+      if (e.atk === 'ring') { const n = rage ? 14 : 11, off = this.rng() * TAU; this.tele(e, { type: 'lines', x: e.x, y: e.y, dirs: Array.from({ length: n }, (_, i) => off + i * TAU / n), len: 46, hw: 3, dur: e.volleys ? 0.6 : 0.85 }); }
+      else if (e.atk === 'slam') this.tele(e, { type: 'circle', x: e.x, y: e.y, r: 46, dur: 0.85 });
+      else { const pts = [[p.x, p.y]], n = rage ? 5 : 3; for (let i = 0; i < n; i++) { const a = i / n * TAU + this.rng() * 0.8, r = 34 + this.rng() * 26; pts.push([p.x + Math.cos(a) * r, p.y + Math.sin(a) * r]); } this.tele(e, { type: 'spots', pts: pts.filter(q => !this.blocked(Math.floor(q[0] / TS), Math.floor(q[1] / TS), false)), r: 17, dur: 0.9 }); }
+    }
     bossDefeated(e) {
       this.A.sfx('bossroar'); this.shake = 10; this.flash = 0.8; this.flashCol = [1, 0.95, 0.8];
       this.darkness = 0; this.boss = null;
@@ -616,10 +773,10 @@
       { const br = this.Z.rooms[e.room]; this.fx.push({ kind: 'sleepowl', x: (br.cx + 0.5) * TS, y: (br.cy - 1.5) * TS, t: 0, life: 1e9 }); }
       const br = this.Z.rooms[e.room]; this.bell = { x: (br.cx + 0.5) * TS, y: (br.cy + 0.5) * TS + 4, t: 0, rung: false };
       this.toast('노크턴이 달방울을 토해냈다!');
-      this.A.setMusic('silent', 2);
+      this.A.setMusic('silent', this.zoneIndex);
     }
     ringBell() {
-      this.bell.rung = true; this.state = 'ending'; this.A.sfx('bell'); this.A.setMusic('end', 2);
+      this.bell.rung = true; this.state = 'ending'; this.A.sfx('bell'); this.A.setMusic('end', this.zoneIndex);
       this.endT = 0;
       this.fx.push({ kind: 'dawn', t: 0, life: 1e9 });
       setTimeout(() => this.ui && this.ui.endingCutscene(), 2400); // let the dawn wash in, then the ending panels
@@ -672,21 +829,23 @@
       const sorted = [];
       // ---- floor & wall layer (unsorted; walls are 1-tile faces so they never overlap actors wrongly)
       for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
-        const t = this.tileAt(tx, ty), x = tx * TS, y = ty * TS;
+        const t = this.lookAt(tx, ty), x = tx * TS, y = ty * TS;
         if (t === T.FLOOR || t === T.PILLAR) R.quad(A[`floor${zi}_${hash(tx, ty) % 7 < 4 ? 0 : 1 + hash(tx, ty) % 3}`], x, y);
         else if (t === T.CORRIDOR) R.quad(A[`corr${zi}`], x, y);
         else if (t === T.WATER) R.quad(A[`water${zi}_${(Math.floor(this.time * 2 + (tx + ty) * 0.5)) % 2}`], x, y);
         else if (t === T.WALL) {
-          if (this.walkable(tx, ty + 1) || this.tileAt(tx, ty + 1) === T.PILLAR) R.quad(A[`wface${zi}_${hash(tx, ty) % 5 < 3 ? 0 : 1 + hash(tx, ty) % 2}`], x, y);
-          else { R.quad(A[`wcap${zi}`], x, y); if (this.walkable(tx, ty - 1)) R.quad(A[`wlip${zi}`], x, y); }
+          if (this.lookWalk(tx, ty + 1) || this.lookAt(tx, ty + 1) === T.PILLAR) R.quad(A[`wface${zi}_${hash(tx, ty) % 5 < 3 ? 0 : 1 + hash(tx, ty) % 2}`], x, y);
+          else { R.quad(A[`wcap${zi}`], x, y); if (this.lookWalk(tx, ty - 1)) R.quad(A[`wlip${zi}`], x, y); }
         }
         if (t === T.PILLAR) sorted.push({ k: y + TS, f: () => R.quad(A[`pillar${zi}`], x + 8, y + 15) });
         const gv = this.inb(tx, ty) ? this.gate[ty * W + tx] : 0;
-        if (gv) sorted.push({ k: y + TS - 1, f: () => R.quad(A[gv === 2 ? 'gate_lock' : 'gate'], x, y + 6) });
+        if (gv === 3) { if (this.secretNear) R.quad(A.crack, x, y); }
+        else if (gv) sorted.push({ k: y + TS - 1, f: () => R.quad(A[gv === 2 ? 'gate_lock' : 'gate'], x, y + 6) });
       }
       const vis = (x, y, m) => x > cam[0] - m && x < cam[0] + VW + m && y > cam[1] - m && y < cam[1] + VH + m;
       // decor, fixtures
       for (const r of Z.rooms) {
+        if (r.role === 'secret' && !this.secret.open) continue;
         const rx = (r.cx + 0.5) * TS, ry = (r.cy + 0.5) * TS;
         if (!vis(rx, ry, r.w * 10 + r.h * 10)) continue;
         for (const pr of r.props || []) {
@@ -696,15 +855,16 @@
         }
         if (r.role === 'exit' && r.stairs) R.quad(A.stairs, (r.stairs.x + 0.5) * TS, (r.stairs.y + 0.5) * TS, this.rooms[r.id].cleared ? null : { r: 0.5, g: 0.5, b: 0.5 });
         if (r.role === 'start') sorted.push({ k: ry - 20, f: () => R.quad(A.cushion, rx, ry - 20) });
-        if (r.role === 'treasure') sorted.push({ k: ry, f: () => R.quad(A[this.rooms[r.id].chestOpen ? 'chest_open' : 'chest'], rx, ry) });
+        if (r.role === 'shop') this.drawShop(r, rx, ry, sorted);
+        if (r.role === 'treasure' || r.role === 'secret') sorted.push({ k: ry, f: () => R.quad(A[this.rooms[r.id].chestOpen ? 'chest_open' : 'chest'], rx, ry) });
         if (r.role === 'heal') sorted.push({ k: ry, f: () => R.quad(A[this.rooms[r.id].bowlUsed ? 'milkbowl_empty' : 'milkbowl'], rx, ry) });
       }
       for (const L of this.lightsStatic) {
-        if (!vis(L.x, L.y, 20)) continue;
+        if (!vis(L.x, L.y, 20) || this.lightHidden(L)) continue;
         if (L.kind === 'torch') R.quad(A.torch, L.x, L.y + 4);
         else if (L.kind === 'moonwindow') R.quad(A.moonwindow, L.x, L.y + 6);
-        else if (L.kind === 'crystal') sorted.push({ k: L.y, f: () => R.quad(A.crystal, L.x, L.y) });
-        else if (L.kind === 'candle') sorted.push({ k: L.y, f: () => R.quad(A.candle, L.x, L.y) });
+        else if (L.kind === 'frostlamp') R.quad(A.frostlamp, L.x, L.y + 2);
+        else if (A[L.kind]) sorted.push({ k: L.y, f: () => R.quad(A[L.kind], L.x, L.y) });
         else if (L.kind !== 'corridor') sorted.push({ k: L.y, f: () => R.quad(A.lantern_c, L.x, L.y) });
       }
       // traps (revealed only — hidden ones are the whisker's job)
@@ -713,7 +873,8 @@
         if (t.hidden && !this.dev.showTraps) continue;
         const x = t.tx * TS, y = t.ty * TS;
         if (t.type === 'spike') R.quad(A[t.state === 'fire' ? 'spike_1' : 'spike_0'], x, y);
-        else if (t.type === 'vent') { R.quad(A[t.state === 'idle' ? 'vent_0' : 'vent_1'], x, y, t.state === 'warn' ? { em: t.prog } : null); if (t.state === 'fire') sorted.push({ k: y + 15, f: () => R.quad(A[`fire${(this.tick >> 2) & 1}`], x + 8, y + 15) }); }
+        else if (t.type === 'vent') { const cold = this.theme.id === 'clocktower'; R.quad(A[t.state === 'idle' ? 'vent_0' : 'vent_1'], x, y, cold ? { r: 0.6, g: 1, b: 1.6, em: t.prog || 1 } : t.state === 'warn' ? { em: t.prog } : null); if (t.state === 'fire') sorted.push({ k: y + 15, f: () => R.quad(A[`${cold ? 'steam' : 'fire'}${(this.tick >> 2) & 1}`], x + 8, y + 15) }); }
+        else if (t.type === 'spore') R.quad(A[t.state === 'idle' ? 'spore_0' : 'spore_1'], x, y);
         else if (t.type === 'rune') R.quad(A[t.state === 'idle' ? 'rune_0' : 'rune_1'], x, y);
       }
       // contact shadows (darken albedo only)
@@ -721,16 +882,18 @@
       const p = this.player;
       const plx = lerp(p.px, p.x), ply = lerp(p.py, p.y);
       if (this.state !== 'title') shadow(plx, ply, false, 0.5);
-      for (const e of this.entities) if (!e.dead && vis(e.x, e.y, 40)) shadow(lerp(e.px, e.x), lerp(e.py, e.y), e.r > 8, e.fly ? 0.3 : 0.45);
+      for (const e of this.entities) if (!e.dead && vis(e.x, e.y, 40) && !e.under) shadow(lerp(e.px, e.x), lerp(e.py, e.y), e.r > 8, e.fly ? 0.3 : 0.45);
       for (const pr of this.projs) shadow(pr.x, pr.y, false, 0.25);
       // actors
       if (this.state !== 'title') sorted.push({ k: ply, f: () => this.drawMoru(plx, ply) });
       for (const e of this.entities) { if (e.dead || !vis(e.x, e.y, 50)) continue; const ex = lerp(e.px, e.x), ey = lerp(e.py, e.y); sorted.push({ k: ey, f: () => this.drawEnemy(e, ex, ey) }); }
       for (const pr of this.projs) sorted.push({ k: pr.y, f: () => { const rg = A[pr.spr]; R.quad(rg, pr.x, pr.y - 6, { flip: pr.vx < 0 }); } });
-      for (const k of this.pickups) sorted.push({ k: k.y, f: () => R.quad(A[k.kind === 'heart' ? 'heart_pickup' : 'glowpx'], k.x, k.y - 4 - Math.round(Math.sin(k.t * 4) * 2), k.kind === 'reward' ? { w: 1, h: 1 } : null) });
+      for (const c of this.clones) sorted.push({ k: c.y, f: () => this.drawClone(c) });
+      for (const k of this.pickups) if (k.kind === 'shard') { if (vis(k.x, k.y, 10)) sorted.push({ k: k.y, f: () => R.quad(A.shard, k.x, k.y - Math.round(Math.sin(k.t * 5 + k.x) + 1)) }); } else sorted.push({ k: k.y, f: () => R.quad(A[k.kind === 'heart' ? 'heart_pickup' : 'glowpx'], k.x, k.y - 4 - Math.round(Math.sin(k.t * 4) * 2), k.kind === 'reward' ? { w: 1, h: 1 } : p.hp >= p.maxHp ? { r: 0.4, g: 0.36, b: 0.42, em: 0.15 } : null) });
       for (const f of this.fx) {
         if (f.kind === 'slash') { const fr = Math.min(2, Math.floor(f.t / f.life * 3)); const rg = A['slash' + fr];
           sorted.push({ k: f.y + 30, f: () => { if (f.spin) { for (let i = 0; i < 4; i++) this.quadRot(rg, f.x, f.y, f.dir + i * Math.PI / 2 + f.t * 20); } else this.quadRot(rg, f.x, f.y, f.dir); } }); }
+        if (f.kind === 'flame') sorted.push({ k: f.y + 2, f: () => R.quad(A['fire' + ((this.tick >> 2) & 1)], f.x, f.y + 3) });
         if (f.kind === 'sleepowl') sorted.push({ k: f.y, f: () => R.quad(A.owl_small, f.x, f.y) });
       }
       if (this.bell && !this.bell.rung) sorted.push({ k: this.bell.y, f: () => R.quad(A.moonbell, this.bell.x, this.bell.y - 3 - Math.round(Math.sin(this.time * 2) * 2)) });
@@ -742,6 +905,7 @@
       const lights = [];
       const dark = this.darkness > 0 ? (this.pulseGlow > 0 ? 0.75 : 0.22) : 1;
       for (const L of this.lightsStatic) {
+        if (this.lightHidden(L)) continue;
         let k = L.flick ? 0.88 + 0.12 * Math.sin(this.time * 9 + L.x) * Math.sin(this.time * 5.3 + L.y) : 1;
         if (this.boss && L.room === this.curRoom) k *= dark;
         lights.push({ x: L.x, y: L.y, z: L.z, r: L.r, col: [L.base[0] * k, L.base[1] * k, L.base[2] * k] });
@@ -752,8 +916,8 @@
       }
       for (const e of this.entities) if (!e.dead && e.def.light) { const c = e.def.light, b = e.def.ai === 'boss' ? 1.1 : 0.55; lights.push({ x: e.x, y: e.y - 8, z: 16, r: e.def.ai === 'boss' ? 110 : 44, col: [c[0] * b, c[1] * b, c[2] * b], shadow: false }); }
       for (const pr of this.projs) if (pr.light) lights.push({ x: pr.x, y: pr.y - 6, z: 8, r: 34, col: pr.light.map(v => v * 0.7), shadow: false });
-      for (const t of this.traps) if (t.type === 'vent' && t.state !== 'idle' && vis(t.x, t.y, 60)) lights.push({ x: t.x, y: t.y - 6, z: 14, r: t.state === 'fire' ? 70 : 40, col: [1 * (t.prog || 1), 0.45, 0.12] });
-      for (const t of this.traps) if (t.type === 'rune' && t.state !== 'idle' && !t.hidden) lights.push({ x: t.x, y: t.y, z: 6, r: 40, col: [0.4, 0.6, 1] });
+      for (const t of this.traps) if (t.type === 'vent' && t.state !== 'idle' && vis(t.x, t.y, 60)) lights.push({ x: t.x, y: t.y - 6, z: 14, r: t.state === 'fire' ? 70 : 40, col: this.theme.id === 'clocktower' ? [0.35, 0.65, 0.9] : [1 * (t.prog || 1), 0.45, 0.12] });
+      for (const t of this.traps) if ((t.type === 'rune' || t.type === 'spore') && t.state !== 'idle' && !t.hidden) lights.push({ x: t.x, y: t.y, z: 6, r: 40, col: t.type === 'spore' ? [0.5, 1, 0.4] : [0.4, 0.6, 1] });
       for (const f of this.fx) if (f.kind === 'pulse') lights.push({ x: f.x, y: f.y, z: 10, r: f.R * (0.5 + f.t / f.life), col: [0.35, 0.7, 0.35].map(v => v * (1 - f.t / f.life)), shadow: false });
       if (this.bell && !this.bell.rung) lights.push({ x: this.bell.x, y: this.bell.y - 6, z: 16, r: 80, col: [1, 0.95, 0.6] });
       let amb = this.theme.ambient;
@@ -769,6 +933,7 @@
       R.flushOverlay();
       R.present();
     }
+    lightHidden(L) { return this.secret && !this.secret.open && L.room === this.secret.room; }
     inb(x, y) { return x >= 0 && y >= 0 && x < this.W && y < this.H; }
     quadRot(rg, x, y, dir) {
       // pixel arcs authored facing right: choose nearest of 8 directions via flip + 90° composition
@@ -834,6 +999,10 @@
         whisk();
       }
     }
+    drawClone(c) {
+      const R = this.R, A = WD.Atlas.regions, x = Math.round(c.x), y = Math.round(c.y); if (c.t < 0.4 && (this.tick >> 1) & 1) return;
+      const o = { r: 0.38, g: 0.32, b: 0.7, em: 0.5 }; R.quad(A.moru_leg, x - 2, y, o); R.quad(A.moru_leg, x + 2, y, o); R.quad(A.moru_body_f, x, y - 3, o); R.quad(A.moru_head_f, x, y - 8, { r: 0.45, g: 0.38, b: 0.85, em: 1.5 });
+    }
     drawEnemy(e, x, y) {
       const R = this.R, A = WD.Atlas.regions; x = Math.round(x); y = Math.round(y);
       const o = { flash: e.flash > 0 ? 0.9 : 0, flip: e.ax < 0 };
@@ -855,6 +1024,33 @@
           R.quad(body, x + shakeX, y - 1 + cr, o);
           R.quad(head, x + sx * ((big ? 7 : 5) + (atk ? 2 : 0)) + shakeX, y - (big ? 6 : 3) + cr, o);
           break;
+        }
+        case 'shroom': R.quad(A['shroom_' + (wind || (Math.floor(t * 4) % 4 === 0 && e.moving) ? 1 : 0)], x + shakeX, y, o); break;
+        case 'tickmouse': {
+          const w = Math.floor(t * 12) % 2; [-3, 0, 3].forEach((l, i) => R.quad(A.rat_leg, x + sx * l + ((i + w) % 2 && e.moving ? sx : 0), y + 1, Object.assign({}, o, { r: 0.9, g: 0.8, b: 0.4 })));
+          R.quad(A.tick_body, x + shakeX, y - 1, o); R.quad(A.tick_head, x + sx * (6 + (atk ? 2 : 0)) + shakeX, y - 2, o); R.quad(A['tick_key' + (Math.floor(t * (wind ? 16 : 6)) % 2)], x - sx * 2, y - 7, o); break;
+        }
+        case 'ratking': {
+          const w = Math.floor(t * 8) % 2; for (let i = 0; i < 6; i++) R.quad(A.rat_tail, x - sx * (14 + i * 2), y - 4 - i + Math.round(Math.sin(t * 4 + i)), o);
+          [-9, -4, 5, 10].forEach((l, i) => R.quad(A.rat_leg, x + sx * l + ((i + w) % 2 && e.moving ? sx : 0), y + 1, o));
+          R.quad(A.king_body, x + shakeX, y - 1 + (wind ? 1 : 0), o); R.quad(A.king_head, x + sx * (11 + (atk ? 3 : 0)) + shakeX, y - 9 + (wind ? 2 : 0), o); break;
+        }
+        case 'mole': {
+          if (e.under) { R.quad(A.molehill, x + ((this.tick >> 2) & 1), y + 2, { flip: (this.tick >> 3) & 1 }); break; }
+          const rise = e.state === 'dig' ? Math.round(e.t / 0.45 * 14) : 0, arm = wind ? -7 : e.state === 'erupt' ? -9 : Math.round(Math.sin(t * 4) * 1.5);
+          if (rise) R.quad(A.molehill, x, y + 2);
+          R.quad(A.mole_body, x + shakeX, y + rise, o); R.quad(A.mole_head, x + shakeX, y - 14 + rise, o);
+          R.quad(A.mole_claw, x - 16, y - 14 + arm + rise, Object.assign({}, o, { flip: false })); R.quad(A.mole_claw, x + 16, y - 14 + arm + rise, Object.assign({}, o, { flip: true })); break;
+        }
+        case 'candelabra': {
+          const lift = wind ? -3 : 0; R.quad(A.candel_arm, x + 5, y - 12 + lift, Object.assign({}, o, { flip: false })); R.quad(A.candel_arm, x - 5, y - 12 + lift, Object.assign({}, o, { flip: true }));
+          R.quad(A.candel_body, x + shakeX, y, o); const fl = 'golem_flame' + (Math.floor(t * 8) % 2), big = wind ? { em: 1.5 } : null;
+          R.quad(A[fl], x, y - 25, big); R.quad(A[fl], x - 14, y - 24 + lift, big); R.quad(A[fl], x + 14, y - 24 + lift, big); break;
+        }
+        case 'cuckoo': {
+          const hy = y - (e.z || 18) + Math.round(Math.sin(t * 2.4) * 2), flap = Math.round(Math.sin(t * 14) * 3);
+          R.quad(A.cuckoo_wing, x + 13, hy - 14 + flap, Object.assign({}, o, { flip: false })); R.quad(A.cuckoo_wing, x - 13, hy - 14 + flap, Object.assign({}, o, { flip: true }));
+          R.quad(A.cuckoo_body, x + shakeX, hy, o); R.quad(A.cuckoo_head, x + shakeX, hy - (wind || e.hands ? 28 : 24), o); break;
         }
         case 'slime': { const f = wind ? 1 : atk ? 2 : Math.floor(t * 3) % 3 === 2 ? 1 : 0; R.quad(A['slime_' + f], x + shakeX, y, o); break; }
         case 'moth': {
@@ -892,16 +1088,18 @@
       // enemy telegraphs: fill progress == time to impact
       for (const e of this.entities) {
         if (e.dead || !e.tele) continue; const tl = e.tele, prog = clamp(e.t / (tl.dur || e.def.windup), 0, 1);
-        const col = e.def.ai === 'boss' ? BOSS : RED;
+        const col = e.def.ai === 'boss' || e.def.mini ? BOSS : RED;
         if (tl.type === 'circle') R.shape(0, tl.x, tl.y, col, { rO: tl.r, rI: tl.rI || 0, fill: prog });
         else if (tl.type === 'sector') R.shape(1, tl.x, tl.y, col, { rO: tl.r, rI: 0, fill: prog, dir: tl.dir, half: tl.half });
         else if (tl.type === 'lines') tl.dirs.forEach(d => R.shape(2, tl.x, tl.y, col, { len: tl.len, hw: tl.hw, dir: d, fill: prog }));
-        else if (tl.type === 'spots') tl.pts.forEach(q => R.shape(0, q[0], q[1], col, { rO: 9, rI: 0, fill: prog }));
-        // elite crown / stun stars drawn below
+        else if (tl.type === 'spots') tl.pts.forEach(q => R.shape(0, q[0], q[1], col, { rO: tl.r || 9, rI: 0, fill: prog }));
+        if (tl.spin) tl.dirs.forEach(d => R.shape(1, tl.x, tl.y, [1, 0.6, 0.3, 0.5], { rO: 46, rI: 0, fill: prog, dir: d + tl.spin * 0.3, half: 0.3 })); // which way the hands will sweep
       }
+      for (const e of this.entities) if (!e.dead && e.hands) e.hands.forEach(h => { R.shape(2, e.x, e.y, [0.7, 0.92, 1, 1], { len: h.len, hw: 4, dir: h.dir, fill: 1 }); R.shape(2, e.x, e.y, [1, 1, 1, 0.9], { len: h.len, hw: 1.5, dir: h.dir, fill: 1 }); });
       // active beams & rings from enemies
       for (const f of this.fx) {
         if (f.kind === 'beam') { const k = 1 - f.t / f.life; R.shape(2, f.x, f.y, [1, 0.95, 0.6, 1], { len: f.len, hw: f.hw * k + 1, dir: f.dir, fill: 1 }); }
+        if (f.kind === 'bolt') { const j = (Math.floor(f.t * 60) % 2 ? 0.06 : -0.06); R.shape(2, f.x, f.y - 5, [0.75, 1, 0.55, 1 - f.t / f.life], { len: f.len, hw: 1.6, dir: f.dir + j, fill: 1 }); R.shape(2, f.x, f.y - 5, [1, 1, 1, 1 - f.t / f.life], { len: f.len, hw: 0.8, dir: f.dir, fill: 1 }); }
         if (f.kind === 'shock') { const r = f.R * (f.t / f.life); R.shape(0, f.x, f.y, [1, 0.35, 0.6, 0.95], { rO: Math.max(2, r), rI: Math.max(0, r - 9), fill: 1 }); }
         if (f.kind === 'ring') { const r = f.R * (0.4 + f.t / f.life); R.shape(0, f.x, f.y, f.col.concat([1 - f.t / f.life]), { rO: r, rI: r - 2, fill: 1 }); }
         if (f.kind === 'pulse') { const r = f.R * Math.min(1, f.t / (f.life * 0.6)); R.shape(0, f.x, f.y, [0.7, 1, 0.55, 1 - f.t / f.life], { rO: r, rI: r - 2, fill: 1 }); }
@@ -912,7 +1110,7 @@
       // trap telegraphs (revealed or arming)
       for (const t of this.traps) {
         if (t.hidden && !this.dev.showTraps) continue;
-        if (t.state === 'arm') R.shape(t.type === 'rune' ? 0 : 2, t.type === 'rune' ? t.x : t.x - 8, t.type === 'rune' ? t.y : t.y, ORG, t.type === 'rune' ? { rO: 22, rI: 0, fill: t.prog } : { len: 16, hw: 8, dir: 0, fill: t.prog });
+        if (t.state === 'arm') R.shape(t.type !== 'spike' ? 0 : 2, t.type !== 'spike' ? t.x : t.x - 8, t.y, ORG, t.type !== 'spike' ? { rO: 22, rI: 0, fill: t.prog } : { len: 16, hw: 8, dir: 0, fill: t.prog });
         else if (t.type === 'vent' && t.state === 'warn') R.shape(2, t.x - 8, t.y, ORG, { len: 16, hw: 8, dir: 0, fill: t.prog });
         else if (!t.hidden || this.dev.showTraps) { // subtle corner marks keep revealed traps readable under any lighting
           const x = t.tx * 16, y = t.ty * 16, c = t.hidden ? { r: 1, g: 0, b: 1, a: 0.8 } : { r: 1, g: 0.7, b: 0.3, a: 0.55 };
@@ -920,14 +1118,18 @@
         }
       }
       // whisker hint: twitching marker pointing to the sensed hidden trap
+      if (this.secretNear && this.state === 'play' && (this.tick >> 3) & 1) {
+        const a = Math.atan2(this.secret.y - ply, this.secret.x - plx);
+        for (let i = 0; i < 3; i++) R.quad(A.px, plx + Math.round(Math.cos(a) * (13 + i * 2)), ply - 6 + Math.round(Math.sin(a) * (13 + i * 2)), { r: 1, g: 0.82, b: 0.3 });
+      }
       if (p.senseTarget && this.state === 'play') {
         const a = Math.atan2(p.senseTarget.y - ply, p.senseTarget.x - plx);
         if ((this.tick >> 3) & 1) for (let i = 0; i < 3; i++) R.quad(A.px, plx + Math.round(Math.cos(a) * (13 + i)), ply - 6 + Math.round(Math.sin(a) * (13 + i)), { r: 0.75, g: 1, b: 0.55 });
       }
       // enemy HP bars, elite crowns, stun stars
       for (const e of this.entities) {
-        if (e.dead || e.def.ai === 'boss') continue; const x = Math.round(e.x), top = Math.round(e.y - (e.fly ? 24 : 18) - e.r);
-        if (e.hp < e.maxHp) { const w = e.elite ? 16 : 10; R.quad(A.px, x - w / 2, top, { w, h: 2, r: 0.1, g: 0.05, b: 0.1, a: 0.8 }); R.quad(A.px, x - w / 2, top, { w: Math.max(1, Math.round(w * e.hp / e.maxHp)), h: 2, r: 1, g: 0.35, b: 0.3 }); }
+        if (e.dead || e.def.ai === 'boss' || e.def.mini && e.state !== 'stun') continue; const x = Math.round(e.x), top = Math.round(e.y - (e.fly ? 24 : 18) - e.r);
+        if (e.hp < e.maxHp && !e.def.mini) { const w = e.elite ? 16 : 10; R.quad(A.px, x - w / 2, top, { w, h: 2, r: 0.1, g: 0.05, b: 0.1, a: 0.8 }); R.quad(A.px, x - w / 2, top, { w: Math.max(1, Math.round(w * e.hp / e.maxHp)), h: 2, r: 1, g: 0.35, b: 0.3 }); }
         if (e.elite) [[0, -3], [-2, -4], [2, -4], [0, -5]].forEach(([a, b]) => R.quad(A.px, x + a, top + b, { r: 1, g: 0.8, b: 0.2 }));
         if (e.state === 'stun') for (let i = 0; i < 3; i++) { const a = this.time * 6 + i * 2.1; R.quad(A.px, x + Math.round(Math.cos(a) * 6), top - 2 + Math.round(Math.sin(a) * 2), { r: 1, g: 1, b: 0.5 }); }
       }
@@ -966,8 +1168,21 @@
       // roll charges
       const maxCh = 1 + this.lvl('twinroll');
       for (let i = 0; i < maxCh; i++) rect(56 + i * 6, 20, 4, 4, i < p.roll.charges ? [0.55, 0.85, 1] : [0.2, 0.25, 0.3]);
-      if (p.critT > 0) rect(6, 28, Math.round(40 * p.critT / 1.5), 2, [1, 0.5, 0.3]);
-      if (p.huntT > 0) rect(6, 31, Math.round(40 * p.huntT / 3), 2, [0.8, 1, 0.4]);
+      if (p.critT > 0) rect(6, 40, Math.round(40 * p.critT / 1.5), 2, [1, 0.5, 0.3]);
+      if (p.huntT > 0) rect(6, 43, Math.round(40 * p.huntT / 3), 2, [0.8, 1, 0.4]);
+      const num = (n, x, y, o) => { for (const ch of String(n)) { H(A['d' + ch], x, y, o); x += 4; } return x; };
+      H(A.shard, 10, 34); num(p.shards, 17, 30, { r: 0.88, g: 0.78, b: 1 });
+      // shop price tags
+      const cr = this.curRoom >= 0 ? this.rooms[this.curRoom] : null;
+      if (cr && cr.def.role === 'shop' && cr.stock) cr.stock.forEach(it => { if (it.sold) return; const s = String(it.price), ok = p.shards >= it.price; num(s, Math.round(it.x - cam[0] - s.length * 2), Math.round(it.y - cam[1] + 3), ok ? { r: 1, g: 0.95, b: 0.7 } : { r: 0.75, g: 0.4, b: 0.45 }); });
+      // way down: edge arrow towards the opened stairs
+      const ex = this.Z.rooms.find(r => r.stairs);
+      if (ex && this.rooms[ex.id].cleared && this.state === 'play') {
+        const sx = (ex.stairs.x + 0.5) * 16 - cam[0], sy = (ex.stairs.y + 0.5) * 16 - cam[1], dx = sx - R.VW / 2, dy = sy - R.VH / 2;
+        const k = Math.max(Math.abs(dx) / (R.VW / 2 - 14), Math.abs(dy) / (R.VH / 2 - 14)), on = k <= 1, b2 = (this.tick >> 4) & 1;
+        const ax = on ? sx : R.VW / 2 + dx / k, ay = on ? sy - 24 - b2 * 2 : R.VH / 2 + dy / k, a = on ? Math.PI / 2 : Math.atan2(dy, dx);
+        for (let i = 0; i < 6; i++) for (let j = -i; j <= i; j++) { const qx = 4 - i, qy = j * 0.8; rect(Math.round(ax + Math.cos(a) * qx - Math.sin(a) * qy), Math.round(ay + Math.sin(a) * qx + Math.cos(a) * qy), 1, 1, b2 ? [0.7, 0.9, 1] : [0.45, 0.7, 0.95]); }
+      }
       // minimap
       this.drawMinimap(H, rect);
       // boss bar
@@ -1012,7 +1227,10 @@
       else if (e.state === 'attack') {
         const sp = D.lunge * DT; this.moveEnt(e, Math.cos(e.dir) * sp, 0); this.moveEnt(e, 0, Math.sin(e.dir) * sp);
         if (len(this.player.x - e.x, this.player.y - e.y) < e.r + this.player.r + 2) this.hurtPlayer(1, e.x, e.y);
-        if (e.t >= D.lungeT) { e.state = 'recover'; e.t = 0; }
+        if (e.t >= D.lungeT) {
+          if (D.chain && (e.chained || 0) < D.chain) { e.chained = (e.chained || 0) + 1; e.state = 'windup'; e.t = 0; e.dir = Math.atan2(uy, ux); e.ax = ux; this.tele(e, { type: 'lines', x: e.x, y: e.y, dirs: [e.dir], len: D.lunge * D.lungeT + 8, hw: e.r + 1 }); this.A.sfx('windup'); }
+          else { e.chained = 0; e.state = 'recover'; e.t = 0; }
+        }
       } else if (e.state === 'recover') { if (e.t >= D.recover) { e.state = 'chase'; e.t = 0; e.cd = D.cd * (0.7 + this.rng() * 0.6); } }
     },
     brute(e, ux, uy, d, slow) {
@@ -1090,6 +1308,94 @@
         e.beams.forEach(b => { if (inLine(p.x, p.y, e.x, e.y, b.dir, b.len, D.beamW + p.r)) this.hurtPlayer(1, e.x, e.y); });
         if (e.t > 0.35) { e.state = 'recover'; e.t = 0; }
       } else if (e.state === 'recover') { if (e.t >= D.recover) { e.state = 'chase'; e.t = 0; e.cd = D.cd * (0.8 + this.rng() * 0.4); } }
+    },
+    // ---- minibosses: chase -> pick(pattern) -> windup(telegraph) -> strike -> recover
+    ratking(e, ux, uy, d, slow) {
+      const D = e.def, p = this.player, fast = e.hp < e.maxHp * 0.5 ? 0.85 : 1;
+      if (e.state === 'chase') {
+        this.chase(e, ux, uy, d, D.speed * slow);
+        if (e.cd <= 0) {
+          const adds = this.entities.filter(o => !o.dead && o !== e).length; let k = ['charge', 'slam', 'call', 'charge', 'slam'][e.pattern++ % 5];
+          if (k === 'call' && adds >= 3) k = 'charge'; if (k === 'slam' && d > 60) k = 'charge';
+          e.atk = k; e.state = 'windup'; e.t = 0; e.dir = Math.atan2(uy, ux); e.ax = ux; this.A.sfx('windup');
+          if (k === 'slam') this.tele(e, { type: 'circle', x: e.x, y: e.y, r: D.slamR, dur: D.windup * fast });
+          if (k === 'charge') { e.runLen = this.raycastLen(e.x, e.y, e.dir, 170); this.tele(e, { type: 'lines', x: e.x, y: e.y, dirs: [e.dir], len: e.runLen, hw: e.r + 2, dur: 0.8 * fast }); }
+          if (k === 'call') this.tele(e, { type: 'spots', pts: this.spotsNear(e, 2, 46), r: 9, dur: 0.8 });
+        }
+      } else if (e.state === 'windup') {
+        e.kx = e.ky = 0; if (e.t < e.tele.dur) return; const tl = e.tele; e.tele = null; e.t = 0;
+        if (e.atk === 'slam') { this.slamAt(tl.x, tl.y, tl.r, [1, 0.6, 0.3]); e.state = 'recover'; }
+        else if (e.atk === 'charge') { e.state = 'attack'; e.ran = 0; }
+        else { tl.pts.forEach(q => this.summon('rat', q, e.room)); e.state = 'recover'; }
+      } else if (e.state === 'attack') {
+        const sp = 310 * DT; e.ran += sp; const hit = this.moveEnt(e, Math.cos(e.dir) * sp, 0) | this.moveEnt(e, 0, Math.sin(e.dir) * sp);
+        if (len(p.x - e.x, p.y - e.y) < e.r + p.r) this.hurtPlayer(1, e.x, e.y); this.dust(e.x, e.y, 1);
+        if (hit || e.ran >= e.runLen) { e.state = 'recover'; e.t = 0; if (hit) { this.shake = 5; this.A.sfx('slam'); } }
+      } else if (e.t >= D.recover * fast) { e.state = 'chase'; e.t = 0; e.cd = D.cd * fast; }
+    },
+    // Mole King: untouchable underground, but a whisker pulse drags him out (whiskerPulse -> stagger)
+    mole(e, ux, uy, d, slow) {
+      const D = e.def, p = this.player, rage = e.hp < e.maxHp * 0.5;
+      if (e.state === 'chase') {
+        this.chase(e, ux, uy, d, D.speed * slow);
+        if (e.cd <= 0) {
+          if (e.pattern++ % 3 === 2) {
+            e.atk = 'throw'; e.state = 'windup'; e.t = 0; e.dir = Math.atan2(uy, ux); const n = rage ? 7 : 5;
+            this.tele(e, { type: 'lines', x: e.x, y: e.y, dirs: Array.from({ length: n }, (_, i) => e.dir + (i - (n - 1) / 2) * 0.27), len: 110, hw: 4, dur: 0.75 }); this.A.sfx('windup');
+          } else { e.state = 'dig'; e.t = 0; e.burrows = rage ? 2 : 1; this.A.sfx('dig'); }
+        }
+      } else if (e.state === 'dig') { if ((this.tick & 3) === 0) this.burst(e.x, e.y, [0.5, 0.38, 0.3], 2); if (e.t >= 0.45) { e.state = 'burrow'; e.t = 0; e.under = true; e.kx = e.ky = 0; } }
+      else if (e.state === 'burrow') {
+        const sp = (rage ? 112 : 96) * slow * DT; if (d > 4) { this.moveEnt(e, ux * sp, 0); this.moveEnt(e, 0, uy * sp); }
+        if ((this.tick % 5) === 0) { this.burst(e.x, e.y, [0.55, 0.42, 0.33], 1); if ((this.tick % 20) === 0) this.A.sfx('dig'); }
+        if ((e.t > 0.7 && d < 14) || e.t > 2.4) { e.atk = 'erupt'; e.state = 'windup'; e.t = 0; this.tele(e, { type: 'circle', x: e.x, y: e.y, r: D.slamR, dur: D.windup }); this.A.sfx('windup'); }
+      } else if (e.state === 'windup') {
+        if (e.t < e.tele.dur) return; const tl = e.tele; e.tele = null; e.t = 0;
+        if (e.atk === 'throw') { tl.dirs.forEach(a => this.shoot(e, a, 'proj_dirt', 120, { light: null, r: 4 })); this.A.sfx('shoot'); e.state = 'recover'; return; }
+        this.slamAt(tl.x, tl.y, tl.r, [0.75, 0.55, 0.4]); this.burst(e.x, e.y, [0.55, 0.42, 0.33], 22, true);
+        if (--e.burrows > 0) { e.state = 'burrow'; } else { e.under = false; e.state = 'recover'; }
+      } else if (e.t >= D.recover) { e.state = 'chase'; e.t = 0; e.cd = D.cd * (rage ? 0.6 : 1); }
+    },
+    candelabra(e, ux, uy, d, slow) {
+      const D = e.def, p = this.player, rage = e.hp < e.maxHp * 0.5;
+      if (e.state === 'chase') {
+        this.chase(e, ux, uy, d, D.speed * slow, 40);
+        if (e.cd <= 0) {
+          e.atk = ['ring', 'pillars', 'ring', 'pillars', 'slam'][e.pattern++ % 5]; if (e.atk === 'slam' && d > 56) e.atk = 'pillars';
+          e.state = 'windup'; e.t = 0; this.A.sfx('windup'); this.aimCandle(e, p, rage);
+        }
+      } else if (e.state === 'windup') {
+        e.kx = e.ky = 0; if (e.t < e.tele.dur) return; const tl = e.tele; e.tele = null; e.t = 0;
+        if (e.atk === 'ring') { tl.dirs.forEach(a => this.shoot(e, a, 'proj_ember', 88)); this.A.sfx('shoot'); e.volleys = (e.volleys || 0) + 1; if (e.volleys < (rage ? 3 : 2)) { e.state = 'windup'; this.aimCandle(e, p, rage); return; } e.volleys = 0; }
+        else if (e.atk === 'slam') this.slamAt(tl.x, tl.y, tl.r, [1, 0.6, 0.3]);
+        else { this.A.sfx('slam'); this.shake = 4; tl.pts.forEach(q => { this.fx.push({ kind: 'flame', x: q[0], y: q[1], t: 0, life: 0.5 }); this.burst(q[0], q[1], [1, 0.6, 0.2], 8, true); }); if (tl.pts.some(q => len(p.x - q[0], p.y - q[1]) < tl.r + p.r * 0.5)) this.hurtPlayer(1, p.x, p.y + 1); }
+        e.state = 'recover';
+      } else if (e.t >= D.recover) { e.state = 'chase'; e.t = 0; e.cd = D.cd * (rage ? 0.6 : 1); }
+    },
+    cuckoo(e, ux, uy, d, slow) {
+      const D = e.def, p = this.player, rage = e.hp < e.maxHp * 0.5;
+      if (e.state === 'chase') {
+        if (d > 95) this.chase(e, ux, uy, d, D.speed * slow); else if (d < 45) this.chase(e, ux, uy, d, D.speed * slow, 45); e.ax = ux;
+        if (e.cd <= 0) {
+          e.atk = ['hands', 'fan', 'hands', 'fan', 'dive'][e.pattern++ % 5]; e.state = 'windup'; e.t = 0; e.dir = Math.atan2(uy, ux); this.A.sfx('windup');
+          if (e.atk === 'hands') { const s = e.pattern % 4 < 2 ? 1 : -1, a0 = e.dir + s * 0.9, n = rage ? 3 : 2; this.tele(e, { type: 'lines', x: e.x, y: e.y, dirs: Array.from({ length: n }, (_, i) => a0 + i * TAU / n), len: 150, hw: 6, spin: s, dur: D.windup }); }
+          if (e.atk === 'fan') { const n = rage ? 7 : 5; this.tele(e, { type: 'lines', x: e.x, y: e.y, dirs: Array.from({ length: n }, (_, i) => e.dir + (i - (n - 1) / 2) * 0.26), len: 120, hw: 4, dur: 0.85 }); }
+          if (e.atk === 'dive') { e.runLen = this.raycastLen(e.x, e.y, e.dir, 190); this.tele(e, { type: 'lines', x: e.x, y: e.y, dirs: [e.dir], len: e.runLen, hw: e.r + 2, dur: 0.9 }); }
+        }
+      } else if (e.state === 'windup') {
+        e.kx = e.ky = 0; if (e.t < e.tele.dur) return; const tl = e.tele; e.tele = null; e.t = 0;
+        if (e.atk === 'fan') { tl.dirs.forEach(a => this.shoot(e, a, 'proj_feather', 150)); this.A.sfx('shoot'); e.state = 'recover'; }
+        else if (e.atk === 'dive') { e.state = 'dive'; e.ran = 0; }
+        else { e.state = 'sweep'; e.spin = tl.spin; e.hands = tl.dirs.map(a => ({ dir: a, len: 0 })); this.A.sfx('beam'); }
+      } else if (e.state === 'sweep') {
+        e.kx = e.ky = 0;
+        e.hands.forEach(h => { h.dir += e.spin * (rage ? 1.05 : 0.85) * DT; h.len = this.raycastLen(e.x, e.y, h.dir, 150); if (inLine(p.x, p.y, e.x, e.y, h.dir, h.len, 3 + p.r)) this.hurtPlayer(1, e.x, e.y); });
+        if (e.t >= 2.6) { e.hands = null; e.state = 'recover'; e.t = 0; }
+      } else if (e.state === 'dive') {
+        const sp = 300 * DT; e.ran += sp; e.z = 6; const hit = this.moveEnt(e, Math.cos(e.dir) * sp, 0) | this.moveEnt(e, 0, Math.sin(e.dir) * sp);
+        if (len(p.x - e.x, p.y - e.y) < e.r + p.r) this.hurtPlayer(1, e.x, e.y);
+        if (hit || e.ran >= e.runLen) { e.state = 'recover'; e.t = -0.6; this.shake = 4; }
+      } else { if (e.t > 0) e.z += (18 - e.z) * 0.1; if (e.t >= D.recover) { e.state = 'chase'; e.t = 0; e.cd = D.cd * (rage ? 0.6 : 1); } }
     },
     boss(e, ux, uy, d, slow) {
       const D = e.def, p = this.player;

@@ -108,10 +108,9 @@
     },
     { // E2. the sound climbs back up through archive, foundry and cistern
       draw(img, t) {
-        rect(img, 0, 0, PW, 30, [22, 40, 44]); rect(img, 0, 30, PW, 30, [60, 34, 22]); rect(img, 0, 60, PW, 30, [30, 26, 62]);
-        for (let i = 0; i < 3; i++) for (let x = 0; x < PW; x += 6) rect(img, x + (i * 3) % 6, 29 + i * 30, 3, 1, [0, 0, 0], 0.5);
-        // each band shows its zone: cistern crystals+moss, foundry anvil+candles, archive books+candle
-        [['crystal', 22, 28], ['moss', 120, 28], ['crystal', 142, 27], ['anvil', 30, 58], ['candlepile', 128, 58], ['barrel', 104, 58], ['bookpile', 26, 88], ['candle', 120, 88], ['globe', 140, 88]].forEach(([n, x, yy]) => blit(img, n, x, yy, { tint: [0.85, 0.85, 0.9] }));
+        // cross-section of all five zones, top to bottom in play order
+        [[22, 40, 44], [38, 34, 20], [60, 34, 22], [36, 52, 70], [30, 26, 62]].forEach((c, i) => { rect(img, 0, i * 18, PW, 18, c); for (let x = 0; x < PW; x += 6) rect(img, x + (i * 3) % 6, 17 + i * 18, 3, 1, [0, 0, 0], 0.5); });
+        [['crystal', 22, 17], ['moss', 120, 17], ['crystal', 142, 17], ['mushroom', 28, 35], ['glowshroom', 122, 35], ['pinkshroom', 138, 35], ['anvil', 30, 53], ['candlepile', 128, 53], ['gear', 26, 70], ['icecrystal', 118, 71], ['spring', 136, 71], ['bookpile', 26, 89], ['candle', 120, 89], ['globe', 140, 89]].forEach(([n, x, yy]) => blit(img, n, x, yy, { tint: [0.85, 0.85, 0.9] }));
         const y = PH - ((t * 34) % (PH + 20));
         glow(img, 80, y, 14, [255, 240, 180], 0.7); rect(img, 79, y - 2, 3, 5, [255, 250, 220]);
         for (let k = 0; k < 6; k++) rect(img, 80, y + 6 + k * 3, 1, 2, [255, 230, 160], 0.7 - k * 0.1);

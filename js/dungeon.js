@@ -1,7 +1,7 @@
 /*
  * Whisker Depths — deterministic dungeon generator (classic script, also loads in Node).
  *
- *   WD.Dungeon.generate(seed:uint32|string, zoneIndex:0|1|2) -> Zone
+ *   WD.Dungeon.generate(seed:uint32|string, zoneIndex:0..4) -> Zone   (ZONE_CFG order)
  *   WD.Dungeon.validate(zone) -> report
  *   WD.Dungeon.mulberry32(seed) -> () => float in [0,1)
  *   WD.Dungeon.hashSeed(...parts:number|string) -> uint32
@@ -15,10 +15,11 @@
  *             doors:[{x,y,edge}], props:[{type,x,y}], traps:[{type,x,y,hidden}],
  *             lights:[{x,y,color,radius,intensity,kind}], spawns:[[{type,x,y,elite?}]],
  *             rewardSeed, center:{x,y}, stairs?:{x,y} }]
- *        role: 'start'|'combat'|'elite'|'treasure'|'heal'|'exit'|'boss'
+ *        role: 'start'|'combat'|'elite'|'treasure'|'heal'|'shop'|'secret'|'exit'|'boss'
  *   edges: [{ a, b, kind:'main'|'branch'|'shortcut', critical, width, cells:[[x,y]...],
  *             gate:[[x,y]...]|null, gateRoom:id|null }]
  *        shortcut gates are closed until gateRoom (the deeper room) is cleared.
+ *   secretWall: {room, host, cells:[[x,y],[x,y]]} | null   cracked wall sealing the secret room
  *   start:{x,y}, exit:{x,y}, corridorLights:[...], valid, report
  * }
  * Coordinates are tile units. Light/prop x,y are floats (tile + offset); traps/spawns are integer tiles.
@@ -28,7 +29,7 @@
   'use strict';
 
   var TILE = { VOID: 0, FLOOR: 1, WALL: 2, PILLAR: 3, WATER: 4, CORRIDOR: 5 };
-  var MARGIN = 4, PAD = 3, MAX_ATTEMPTS = 8;
+  var MARGIN = 9, PAD = 3, MAX_ATTEMPTS = 16;
 
   function mulberry32(a) {
     a = a >>> 0;
@@ -84,19 +85,30 @@
   }
 
   // ---------------------------------------------------------------- config
-  var ROOM_COUNT = [11, 13, 13];
-  var PROP_THEMES = [
-    ['crystal', 'moss', 'puddle', 'pipe'],
-    ['anvil', 'barrel', 'candlepile', 'crate'],
-    ['bookpile', 'candle', 'globe', 'scroll']
+  // One row per zone, in play order (ids match WD.ZONES[].id). A new zone = a new row here.
+  // lights: wall = kinds hung on north wall faces, floor = kinds standing in the room, corr = corridor kind.
+  // traps: [type, weight, hiddenChance]
+  var ZONE_CFG = [
+    { id: 'cistern', rooms: 12, pool: ['rat', 'slime'], elite: 'brute', guard: ['ratking', 'rat', 'rat'], extra: 0, water: true,
+      props: ['crystal', 'moss', 'puddle', 'pipe'], traps: [['spike', 1, 0.7]], lights: { wall: [], floor: ['crystal'], corr: 'crystal' } },
+    { id: 'greenhouse', rooms: 13, pool: ['shroom', 'slime', 'rat', 'shroom'], elite: 'shroom', guard: ['mole'], extra: 0,
+      props: ['mushroom', 'fern', 'pot', 'moss'], traps: [['spore', 1, 0.7]], lights: { wall: [], floor: ['glowshroom', 'pinkshroom'], corr: 'glowshroom' } },
+    { id: 'foundry', rooms: 14, pool: ['rat', 'golem', 'moth'], elite: 'golem', guard: ['candelabra', 'moth', 'moth'], extra: 0,
+      props: ['anvil', 'barrel', 'candlepile', 'crate'], traps: [['vent', 1, 0], ['spike', 1, 1]], lights: { wall: ['torch'], floor: ['torch'], corr: 'torch' } },
+    { id: 'clocktower', rooms: 14, pool: ['tickmouse', 'golem', 'sentinel', 'tickmouse'], elite: 'golem', guard: ['cuckoo'], extra: 0,
+      props: ['gear', 'icicle', 'crate', 'spring'], traps: [['vent', 2, 0], ['spike', 1, 1]], lights: { wall: ['frostlamp'], floor: ['icecrystal'], corr: 'icecrystal' } },
+    { id: 'archive', rooms: 14, pool: ['shade', 'sentinel', 'moth'], elite: 'sentinel', guard: null, final: true, extra: 1,
+      props: ['bookpile', 'candle', 'globe', 'scroll'], traps: [['rune', 1, 0.8]], lights: { wall: ['moonwindow'], floor: ['candle'], corr: 'candle' } }
   ];
-  var ENEMY_POOLS = [['rat', 'slime'], ['rat', 'golem', 'moth'], ['shade', 'sentinel', 'moth']];
-  var ELITE_TYPE = ['brute', 'golem', 'sentinel'];
   var COLORS = {
     crystal: [0.35, 0.95, 0.85],
     torch: [1.0, 0.55, 0.2],
     moonwindow: [0.6, 0.7, 1.0],
-    candle: [0.8, 0.5, 1.0]
+    candle: [0.8, 0.5, 1.0],
+    glowshroom: [0.6, 1.0, 0.5],
+    pinkshroom: [1.0, 0.42, 0.78],
+    frostlamp: [0.6, 0.86, 1.0],
+    icecrystal: [0.5, 0.8, 1.0]
   };
 
   // ---------------------------------------------------------------- geometry helpers
@@ -192,21 +204,21 @@
   // ---------------------------------------------------------------- one attempt
   function attempt(s, zone, baseSeed) {
     var rng = makeRng(s);
-    var N = ROOM_COUNT[zone];
+    var CFG = ZONE_CFG[zone], N = CFG.rooms;
     var rooms = [], i, j, k;
 
     // 1. scatter rooms in a disc
     var R = Math.sqrt(N) * 5.2;
     for (i = 0; i < N; i++) {
       var w, h, shape = 'rect', cut = 0;
-      if (i === 0 && zone === 2) { w = 19; h = 17; }
+      if (i === 0 && CFG.final) { w = 19; h = 17; }
       else if (i === 0) { w = rng.i(13, 17); h = rng.i(13, 17); }
       else {
         var c = rng.f();
         var lo = c < 0.4 ? 9 : c < 0.75 ? 12 : 15;
         w = rng.i(lo, lo + 2); h = rng.i(lo, lo + 2);
       }
-      if (!(i === 0 && zone === 2) && rng.chance(0.3)) { shape = 'oct'; cut = rng.i(2, 3); }
+      if (!(i === 0 && CFG.final) && rng.chance(0.3)) { shape = 'oct'; cut = rng.i(2, 3); }
       var ang = rng.f() * Math.PI * 2, rr = R * Math.sqrt(rng.f());
       rooms.push({ id: i, w: w, h: h, cx: Math.round(Math.cos(ang) * rr), cy: Math.round(Math.sin(ang) * rr), shape: shape, cut: cut });
     }
@@ -306,7 +318,7 @@
       rooms[i].role = null;
     }
     rooms[startId].role = 'start';
-    rooms[bossOrExit].role = zone === 2 ? 'boss' : 'exit';
+    rooms[bossOrExit].role = CFG.final ? 'boss' : 'exit';
 
     // elites: on path, difficulty 0.5..0.9, not adjacent to start
     var eliteC = path.filter(function (id) {
@@ -336,6 +348,13 @@
     if (!healC.length) return { fail: 'no-heal' };
     var healLeaves = healC.filter(function (id) { return adj[id].length === 1; });
     rooms[rng.pick(healLeaves.length ? healLeaves : healC)].role = 'heal';
+
+    // shop: any remaining off-path room, leaves first
+    var shopC = [];
+    for (i = 0; i < N; i++) if (!onPath[i] && !rooms[i].role && rooms[i].depth >= 1) shopC.push(i);
+    if (!shopC.length) return { fail: 'no-shop' };
+    var shopLeaves = shopC.filter(function (id) { return adj[id].length === 1; });
+    rooms[rng.pick(shopLeaves.length ? shopLeaves : shopC)].role = 'shop';
 
     var nCombat = 0;
     for (i = 0; i < N; i++) if (!rooms[i].role) { rooms[i].role = 'combat'; nCombat++; }
@@ -484,6 +503,45 @@
       if (carve(order2[i][0], order2[i][1], 'shortcut', true)) nShort++;
     }
 
+    // 7b. secret room: a small room sharing one wall with a host room, entered through a cracked wall.
+    // Its floor sits one tile beyond the host's wall; the rect grown by 1 must be VOID and grown by 2 may
+    // only touch the host, so it can never leak into another room or corridor. Optional: no spot, no secret.
+    var secretWall = null, N0 = N;
+    (function () {
+      var spots = [];
+      for (var hi = 0; hi < N0; hi++) {
+        var HR = rooms[hi]; if (HR.role === 'boss' || HR.role === 'start') continue;
+        for (var side = 0; side < 4; side++) for (var off = 2; off <= (side < 2 ? HR.w : HR.h) - 4; off++) spots.push([hi, side, off]);
+      }
+      rng.shuffle(spots);
+      for (var si = 0; si < spots.length; si++) {
+        var H1 = rooms[spots[si][0]], sd = spots[si][1], of = spots[si][2];
+        var sw = 5 + 2 * ((si * 7 + of) % 2), sh = 5 + 2 * ((si + of) % 2), sx1, sy1, crack;
+        if (sd === 0) { sx1 = H1.x + of - (sw >> 1); sy1 = H1.y - 1 - sh; crack = [[H1.x + of, H1.y - 1], [H1.x + of + 1, H1.y - 1]]; }
+        else if (sd === 1) { sx1 = H1.x + of - (sw >> 1); sy1 = H1.y + H1.h + 1; crack = [[H1.x + of, H1.y + H1.h], [H1.x + of + 1, H1.y + H1.h]]; }
+        else if (sd === 2) { sy1 = H1.y + of - (sh >> 1); sx1 = H1.x - 1 - sw; crack = [[H1.x - 1, H1.y + of], [H1.x - 1, H1.y + of + 1]]; }
+        else { sy1 = H1.y + of - (sh >> 1); sx1 = H1.x + H1.w + 1; crack = [[H1.x + H1.w, H1.y + of], [H1.x + H1.w, H1.y + of + 1]]; }
+        if (sx1 < 3 || sy1 < 3 || sx1 + sw > W - 3 || sy1 + sh > H - 3) continue;
+        var fine = true;
+        for (var gy = sy1 - 2; fine && gy < sy1 + sh + 2; gy++) for (var gx = sx1 - 2; gx < sx1 + sw + 2; gx++) {
+          var gk = gy * W + gx, ring1 = gx >= sx1 - 1 && gx <= sx1 + sw && gy >= sy1 - 1 && gy <= sy1 + sh;
+          if (ring1 ? tiles[gk] !== TILE.VOID : (tiles[gk] !== TILE.VOID && roomId[gk] !== H1.id)) { fine = false; break; }
+        }
+        // both sides of each cracked cell must really be floor (octagon corners are not)
+        var inw = [[0, 1], [0, -1], [1, 0], [-1, 0]][sd];
+        for (var cq = 0; fine && cq < 2; cq++) if (roomId[(crack[cq][1] + inw[1]) * W + crack[cq][0] + inw[0]] !== H1.id) fine = false;
+        if (!fine) continue;
+        var S = { id: N0, w: sw, h: sh, x: sx1, y: sy1, cx: sx1 + (sw >> 1), cy: sy1 + (sh >> 1), shape: 'rect', cut: 0,
+          depth: H1.depth, difficulty: H1.difficulty, critical: false, role: 'secret', host: H1.id };
+        rooms.push(S);
+        for (gy = sy1; gy < sy1 + sh; gy++) for (gx = sx1; gx < sx1 + sw; gx++) { tiles[gy * W + gx] = TILE.FLOOR; roomId[gy * W + gx] = N0; }
+        crack.forEach(function (c9) { tiles[c9[1] * W + c9[0]] = TILE.CORRIDOR; });
+        secretWall = { room: N0, host: H1.id, cells: crack };
+        N = rooms.length;
+        break;
+      }
+    })();
+
     // 8. walls
     for (var y0 = 0; y0 < H; y0++) for (var x0 = 0; x0 < W; x0++) {
       var k0 = y0 * W + x0;
@@ -520,7 +578,7 @@
         if (!E.gate.length) return { fail: 'gate' };
       }
     }
-    for (i = 0; i < N; i++) if (!rooms[i].doors.length) return { fail: 'doorless' };
+    for (i = 0; i < N; i++) if (rooms[i].role !== 'secret' && !rooms[i].doors.length) return { fail: 'doorless' };
 
     // ------------------------------------------------------------ per-room content
     function doorDist(r, x, y) {
@@ -594,7 +652,7 @@
       }
 
       // water (zone 0 combat rooms)
-      if (zone === 0 && r.role === 'combat') {
+      if (CFG.water && r.role === 'combat') {
         var nBlob = rng.i(0, 2);
         for (var bI = 0; bI < nBlob; bI++) {
           var wc = roomCells(r, function (x, y, kk) { return tiles[kk] === TILE.FLOOR && doorDist(r, x, y) >= 3; });
@@ -629,17 +687,18 @@
           var c5 = tc[t2];
           if (r.traps.some(function (tr) { return cheb(tr.x, tr.y, c5[0], c5[1]) < 2; })) continue;
           var tr;
-          if (zone === 0) tr = { type: 'spike', x: c5[0], y: c5[1], hidden: rng.chance(0.7) };
-          else if (zone === 1) tr = rng.chance(0.5) ? { type: 'vent', x: c5[0], y: c5[1], hidden: false, period: 2.4, phase: Math.round(rng.f() * 100) / 100 }
-                                                     : { type: 'spike', x: c5[0], y: c5[1], hidden: true };
-          else tr = { type: 'rune', x: c5[0], y: c5[1], hidden: rng.chance(0.8) };
+          var tot = 0, tq, pickT = null;
+          for (tq = 0; tq < CFG.traps.length; tq++) tot += CFG.traps[tq][1];
+          var roll = rng.f() * tot;
+          for (tq = 0; tq < CFG.traps.length && !pickT; tq++) { roll -= CFG.traps[tq][1]; if (roll < 0 || tq === CFG.traps.length - 1) pickT = CFG.traps[tq]; }
+          tr = { type: pickT[0], x: c5[0], y: c5[1], hidden: rng.chance(pickT[2]) };
           r.traps.push(tr);
           trapSet[c5[1] * W + c5[0]] = 1;
         }
       }
 
       // props
-      var nProp = rng.i(2, 6), theme = PROP_THEMES[zone];
+      var nProp = rng.i(2, 6), theme = CFG.props;
       var pc = rng.shuffle(roomCells(r, function (x, y, kk) {
         return tiles[kk] === TILE.FLOOR && doorDist(r, x, y) > 2 && !isCenter(x, y) && !trapSet[kk];
       }));
@@ -656,7 +715,7 @@
       }
 
       // lights
-      var area = r.w * r.h, nLight = area < 150 ? 2 : area < 230 ? 3 : 4;
+      var area = r.w * r.h, nLight = (area < 150 ? 2 : area < 230 ? 3 : 4) + (r.role === 'exit' || r.role === 'boss' ? 2 : 0);
       var northWalls = [];
       for (var lx = r.x; lx < r.x + r.w; lx++) {
         for (var ly = r.y; ly < r.y + r.h; ly++) {
@@ -682,26 +741,16 @@
         return { x: x, y: y, color: COLORS[kind].slice(), radius: radius, intensity: inten, kind: kind };
       };
       var q2;
-      if (zone === 0) {
-        for (q2 = 0; q2 < ringC.length && r.lights.length < nLight; q2++)
-          addLight(mk('crystal', ringC[q2][0] + 0.5, ringC[q2][1] + 0.5, 6 + rng.f() * 2, 0.9 + rng.f() * 0.3));
-      } else if (zone === 1) {
-        for (q2 = 0; q2 < northWalls.length && r.lights.length < nLight; q2++)
-          addLight(mk('torch', northWalls[q2][0] + 0.5, northWalls[q2][1] + 0.9, 7 + rng.f() * 2, 1.1 + rng.f() * 0.2));
-        for (q2 = 0; q2 < ringC.length && r.lights.length < nLight; q2++)
-          addLight(mk('torch', ringC[q2][0] + 0.5, ringC[q2][1] + 0.5, 6.5, 1.0));
-      } else {
-        var nMoon = Math.max(1, nLight >> 1);
-        for (q2 = 0; q2 < northWalls.length && r.lights.length < nMoon; q2++)
-          addLight(mk('moonwindow', northWalls[q2][0] + 0.5, northWalls[q2][1] + 0.9, 8 + rng.f() * 2, 0.9 + rng.f() * 0.2));
-        for (q2 = 0; q2 < innerC.length && r.lights.length < nLight; q2++)
-          addLight(mk('candle', innerC[q2][0] + 0.5, innerC[q2][1] + 0.5, 5 + rng.f() * 1.5, 0.9 + rng.f() * 0.2));
-        for (q2 = 0; q2 < ringC.length && r.lights.length < nLight; q2++)
-          addLight(mk('candle', ringC[q2][0] + 0.5, ringC[q2][1] + 0.5, 5, 0.9));
-      }
+      var LW = CFG.lights.wall, LF = CFG.lights.floor, nWall = LW.length ? (LF.length && LF[0] !== LW[0] ? Math.max(1, nLight >> 1) : nLight) : 0;
+      for (q2 = 0; q2 < northWalls.length && r.lights.length < nWall; q2++)
+        addLight(mk(LW[q2 % LW.length], northWalls[q2][0] + 0.5, northWalls[q2][1] + 0.9, 7 + rng.f() * 2, 1.0 + rng.f() * 0.2));
+      for (q2 = 0; LF[0] === 'candle' && q2 < innerC.length && r.lights.length < nLight; q2++)
+        addLight(mk('candle', innerC[q2][0] + 0.5, innerC[q2][1] + 0.5, 5 + rng.f() * 1.5, 0.9 + rng.f() * 0.2));
+      for (q2 = 0; q2 < ringC.length && r.lights.length < nLight; q2++)
+        addLight(mk(LF[r.lights.length % LF.length], ringC[q2][0] + 0.5, ringC[q2][1] + 0.5, 6 + rng.f() * 2, 0.9 + rng.f() * 0.3));
 
       // spawns
-      var pool = ENEMY_POOLS[zone];
+      var pool = CFG.pool;
       var pickSpots = function (count) {
         for (var thr = 4; thr >= 1; thr--) {
           var sc2 = rng.shuffle(roomCells(r, function (x, y, kk) {
@@ -722,17 +771,16 @@
       };
       var waveDefs = [];
       if (r.role === 'combat') {
-        var nW = r.difficulty < 0.4 ? 1 : 2, cnt = 3 + Math.round(r.difficulty * 3) + (zone === 2 ? 1 : 0);
+        var nW = r.difficulty < 0.4 ? 1 : 2, cnt = 3 + Math.round(r.difficulty * 3) + CFG.extra;
         for (var wv = 0; wv < nW; wv++) {
           var wd = [];
           for (var en = 0; en < cnt; en++) wd.push({ type: rng.pick(pool) });
           waveDefs.push(wd);
         }
       } else if (r.role === 'elite') {
-        waveDefs.push([{ type: ELITE_TYPE[zone], elite: true }, { type: rng.pick(pool) }, { type: rng.pick(pool) }]);
+        waveDefs.push([{ type: CFG.elite, elite: true }, { type: rng.pick(pool) }, { type: rng.pick(pool) }]);
       } else if (r.role === 'exit') {
-        waveDefs.push(zone === 0 ? [{ type: 'brute', elite: true }, { type: 'rat' }, { type: 'rat' }]
-                                 : [{ type: 'golem', elite: true }, { type: 'moth' }, { type: 'moth' }]);
+        waveDefs.push(CFG.guard.map(function (g9) { return { type: g9 }; }));
       }
       for (var wv2 = 0; wv2 < waveDefs.length; wv2++) {
         var spots = pickSpots(waveDefs[wv2].length);
@@ -747,7 +795,7 @@
     }
 
     // corridor lights
-    var cColor = zone === 0 ? 'crystal' : zone === 1 ? 'torch' : 'candle';
+    var cColor = CFG.lights.corr;
     var allL = [];
     for (i = 0; i < N; i++) allL = allL.concat(rooms[i].lights);
     for (e = 0; e < edges.length; e++) {
@@ -767,7 +815,7 @@
       tiles: tiles, roomId: roomId, rooms: rooms, edges: edges,
       start: { x: startR.cx, y: startR.cy },
       exit: { x: exitR.cx, y: exitR.cy },
-      corridorLights: corridorLights,
+      corridorLights: corridorLights, secretWall: secretWall, theme: CFG.id,
       valid: false, report: null
     };
   }
@@ -780,6 +828,8 @@
       var g = z.edges[e].gate;
       if (g) for (i = 0; i < g.length; i++) gateMask[g[i][1] * W + g[i][0]] = 1;
     }
+    var sw = z.secretWall;
+    if (sw) sw.cells.forEach(function (c) { gateMask[c[1] * W + c[0]] = 1; });
     function flood(gatesClosed) {
       var seen = new Uint8Array(W * H), q = new Int32Array(W * H), qh = 0, qt = 0;
       var s = z.start.y * W + z.start.x;
@@ -807,9 +857,10 @@
     }
     var at = function (p) { return p.y * W + p.x; };
     var requiredReachable = !!closed[at(z.start)] && !!closed[at(z.exit)];
-    var everyRoomReachable = true, spawnsOnFloor = true, trapsOnFloor = true, doorsOk = true;
+    var everyRoomReachable = true, spawnsOnFloor = true, trapsOnFloor = true, doorsOk = true, secretOk = true;
     for (i = 0; i < z.rooms.length; i++) {
       var r = z.rooms[i], c = r.cy * W + r.cx;
+      if (r.role === 'secret') { if (closed[c] || !open[c]) secretOk = false; continue; }
       if (!closed[c]) { everyRoomReachable = false; if (r.critical) requiredReachable = false; }
       if (!r.doors.length) doorsOk = false;
       for (var w = 0; w < r.spawns.length; w++) for (var s2 = 0; s2 < r.spawns[w].length; s2++) {
@@ -830,15 +881,16 @@
       everyRoomReachable: everyRoomReachable,
       spawnsOnFloor: spawnsOnFloor,
       trapsOnFloor: trapsOnFloor,
-      doorsOk: doorsOk
+      doorsOk: doorsOk,
+      secretOk: secretOk // sealed while the cracked wall stands, reachable once it falls
     };
-    rep.ok = rep.allReachable && rep.requiredReachable && rep.everyRoomReachable && rep.spawnsOnFloor && rep.trapsOnFloor && rep.doorsOk;
+    rep.ok = rep.allReachable && rep.requiredReachable && rep.everyRoomReachable && rep.spawnsOnFloor && rep.trapsOnFloor && rep.doorsOk && rep.secretOk;
     return rep;
   }
 
   // ---------------------------------------------------------------- entry
   function generate(seed, zoneIndex) {
-    var zone = Math.max(0, Math.min(2, zoneIndex | 0));
+    var zone = Math.max(0, Math.min(ZONE_CFG.length - 1, zoneIndex | 0));
     var baseSeed = typeof seed === 'string' ? hashSeed(seed) : (Math.floor(Number(seed) || 0) >>> 0);
     var s = hashSeed(baseSeed, zone, 0x57D3);
     var last = null, fails = [];
@@ -861,5 +913,5 @@
   }
 
   root.WD = root.WD || {};
-  root.WD.Dungeon = { generate: generate, validate: validate, mulberry32: mulberry32, hashSeed: hashSeed, TILE: TILE };
+  root.WD.Dungeon = { generate: generate, validate: validate, mulberry32: mulberry32, hashSeed: hashSeed, TILE: TILE, ZONE_CFG: ZONE_CFG };
 })(typeof window !== 'undefined' ? window : globalThis);

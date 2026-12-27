@@ -75,3 +75,10 @@ table.keys { border-collapse: collapse; font-size: 14px; } table.keys td { paddi
 .pro-hint { position: absolute; right: 16px; bottom: 12px; font-size: 12px; color: #7d7598; }
 @keyframes proIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes proCut { from { opacity: 0; } to { opacity: 1; } }
+
+/* legendary dream shards + boss name */
+#boss-name { position: absolute; bottom: 34px; left: 50%; transform: translateX(-50%); font-size: 14px; color: #ffe3f2; text-shadow: 0 2px 0 #000; letter-spacing: 2px; }
+.card.legend { border-image: linear-gradient(135deg, #ff9ad0, #ffe08a, #9affc8, #8ad8ff, #c8a0ff) 1; background: #231a3a; animation: legend 1.6s ease-in-out infinite; }
+.legend-tag { font-size: 12px; font-weight: bold; color: #ffe08a; }
+.chip.legend { background: #3a2458; box-shadow: 0 0 0 1px #ffe08a; }
+@keyframes legend { 50% { box-shadow: 0 0 22px rgba(200, 160, 255, 0.55), 0 4px 0 #07050d; } }

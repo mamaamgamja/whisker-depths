@@ -56,6 +56,14 @@
         case 'death': [392, 370, 311, 233].forEach((f, i) => this.tone(f, t + i * 0.22, 0.4, 'triangle', 0.13)); break;
         case 'bossroar': this.tone(160, t, 0.9, 'sawtooth', 0.15, 60); this.nz(t, 0.9, 0.3, 400, 0.6); break;
         case 'bell': [1568, 2093, 2637, 3136].forEach((f, i) => this.tone(f, t + i * 0.005, 3.5, 'sine', 0.12)); this.tone(784, t, 4, 'sine', 0.15); break;
+        case 'shard': this.tone(1318 + (this.step % 4) * 110, t, 0.07, 'triangle', 0.05, 1900); break;
+        case 'sense2': this.tone(1318, t, 0.14, 'sine', 0.05); this.tone(1976, t + 0.09, 0.2, 'sine', 0.045); break;
+        case 'crumble': this.nz(t, 0.5, 0.6, 260, 0.6); this.nz(t + 0.12, 0.35, 0.4, 700); [659, 880, 1175].forEach((f, i) => this.tone(f, t + 0.3 + i * 0.09, 0.3, 'triangle', 0.08)); break;
+        case 'buy': this.tone(988, t, 0.07, 'square', 0.06); this.tone(1319, t + 0.07, 0.22, 'square', 0.06); break;
+        case 'legend': [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => this.tone(f, t + i * 0.07, 0.7, 'sine', 0.09)); break;
+        case 'chime': this.tone(1568, t, 0.6, 'sine', 0.08); this.tone(2349, t, 0.5, 'sine', 0.05); break;
+        case 'bolt': this.nz(t, 0.16, 0.45, 3800, 0.8); this.tone(1600, t, 0.15, 'sawtooth', 0.07, 200); break;
+        case 'dig': this.nz(t, 0.16, 0.3, 220, 0.8); this.tone(70, t, 0.14, 'triangle', 0.12, 50); break;
         case 'ui': this.tone(880, t, 0.05, 'square', 0.04); break;
       }
     }

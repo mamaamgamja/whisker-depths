@@ -58,7 +58,7 @@
     upChips() {
       const p = this.g.player; if (!p) return '';
       return Object.entries(p.up).filter(([, v]) => v > 0).map(([id, v]) => { const u = WD.UPG[id]; if (!u) return ''; const c = WD.CAT_COLOR[u.cat];
-        return `<span class="chip" style="border-color:${c};color:${c}" title="${esc(u.desc)}">${esc(u.name)}${v > 1 ? ' ×' + v : ''}</span>`; }).join('');
+        return `<span class="chip${u.legend ? ' legend' : ''}" style="border-color:${c};color:${c}" title="${esc(u.desc)}">${esc(u.name)}${v > 1 ? ' ×' + v : ''}</span>`; }).join('');
     }
     updateHud() {
       const g = this.g; if (!g.player || !g.Z) return;
@@ -66,6 +66,9 @@
       const r = g.curRoom >= 0 ? g.Z.rooms[g.curRoom] : null;
       $('hud-room').textContent = r ? `${WD.ROLE_LABEL[r.role]} 방${g.rooms[g.curRoom].cleared ? '' : g.rooms[g.curRoom].active ? ' — 전투 중' : ''}` : '통로';
       $('hud-ups').innerHTML = this.upChips();
+      const b = g.boss; $('boss-name').textContent = b && !b.dead ? b.def.name : '';
+      const R = g.R, vr = R.viewRect; // sit just above the pixel health bar at any window size
+      if (vr) $('boss-name').style.bottom = (innerHeight - (vr[1] + (R.VH - 16) * R.scale) / (devicePixelRatio || 1)) + 'px';
     }
     toast(s) {
       const d = document.createElement('div'); d.className = 'toast'; d.textContent = s; $('toasts').appendChild(d);
@@ -73,7 +76,7 @@
       setTimeout(() => d.remove(), 2300);
     }
     zoneCard(z, cb) {
-      $('zc-num').textContent = `구역 ${z + 1} / 3`; $('zc-name').textContent = WD.ZONES[z].name; $('zc-story').textContent = WD.STORY.zone[z];
+      $('zc-num').textContent = `구역 ${z + 1} / ${WD.ZONES.length}`; $('zc-name').textContent = WD.ZONES[z].name; $('zc-story').textContent = WD.STORY.zone[z];
       show('zonecard', true); this.updateHud();
       clearTimeout(this.zcT); this.zcT = setTimeout(() => { show('zonecard', false); cb && cb(); if (!document.hasFocus()) this.pause(); }, 2600);
     }
@@ -86,9 +89,9 @@
       $('choice-title').textContent = title;
       const cards = $('cards'); cards.innerHTML = '';
       opts.forEach((o, i) => {
-        const c = document.createElement('button'); c.className = 'card'; const col = WD.CAT_COLOR[o.cat] || '#fff';
+        const c = document.createElement('button'); c.className = 'card' + (o.legend ? ' legend' : ''); const col = WD.CAT_COLOR[o.cat] || '#fff';
         c.style.borderColor = col;
-        c.innerHTML = `<span class="num">${i + 1}</span><span class="cat" style="color:${col}">${WD.CAT_LABEL[o.cat] || ''}${o.max ? ` · ${o.lvl}/${o.max}` : ''}</span><span class="ttl">${esc(o.title)}</span><span class="dsc">${esc(o.desc)}</span>${o.rare ? '<span class="rare">★ 희귀</span>' : ''}`;
+        c.innerHTML = `<span class="num">${i + 1}</span><span class="cat" style="color:${col}">${WD.CAT_LABEL[o.cat] || ''}${o.max ? ` · ${o.lvl}/${o.max}` : ''}</span><span class="ttl">${esc(o.title)}</span><span class="dsc">${esc(o.desc)}</span>${o.legend ? '<span class="legend-tag">✦ 전설</span>' : o.rare ? '<span class="rare">★ 희귀</span>' : ''}`;
         c.onclick = () => this.pick(i);
         cards.appendChild(c);
       });

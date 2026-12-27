@@ -31,14 +31,17 @@ function checkZone(z, seed, zi) {
   if (!z.valid || !z.report.ok) { fail(`${tag}: invalid ${JSON.stringify(z.report)}`); return; }
   const roles = {};
   for (const r of z.rooms) roles[r.role] = (roles[r.role] || 0) + 1;
-  const need = zi === 2 ? 'boss' : 'exit';
+  const NZ = D.ZONE_CFG.length;
+  const need = zi === NZ - 1 ? 'boss' : 'exit';
   if (roles.start !== 1) fail(`${tag}: start count ${roles.start}`);
   if (roles[need] !== 1) fail(`${tag}: ${need} count ${roles[need]}`);
   if ((roles.combat || 0) < 4) fail(`${tag}: combat ${roles.combat}`);
   if (!roles.elite || roles.elite > 2) fail(`${tag}: elite ${roles.elite}`);
   if (!roles.treasure || roles.treasure > 2) fail(`${tag}: treasure ${roles.treasure}`);
   if (roles.heal !== 1) fail(`${tag}: heal ${roles.heal}`);
-  if (z.W > 150 || z.H > 150) fail(`${tag}: size ${z.W}x${z.H}`);
+  if (roles.shop !== 1) fail(`${tag}: shop ${roles.shop}`);
+  if ((roles.secret || 0) !== (z.secretWall ? 1 : 0)) fail(`${tag}: secret mismatch`);
+  if (z.W > 180 || z.H > 180) fail(`${tag}: size ${z.W}x${z.H}`);
   const shortcuts = z.edges.filter(e => e.kind === 'shortcut');
   if (shortcuts.length > 2) fail(`${tag}: shortcuts ${shortcuts.length}`);
   const startId = z.rooms.find(r => r.role === 'start').id;
@@ -50,8 +53,9 @@ function checkZone(z, seed, zi) {
   for (const r of z.rooms) {
     if (r.role === 'elite' && !r.critical) fail(`${tag}: elite off path`);
     if ((r.role === 'treasure' || r.role === 'heal') && r.critical) fail(`${tag}: ${r.role} on path`);
-    if (['start', 'heal', 'boss', 'exit'].includes(r.role) && r.traps.length) fail(`${tag}: traps in ${r.role}`);
+    if (['start', 'heal', 'boss', 'exit', 'shop', 'secret'].includes(r.role) && r.traps.length) fail(`${tag}: traps in ${r.role}`);
     if (r.role === 'treasure' && (r.traps.length < 3 || r.traps.length > 5)) fail(`${tag}: treasure traps ${r.traps.length}`);
+    if (r.role === 'secret') continue;
     if (r.props.length < 2 || r.props.length > 6) fail(`${tag}: room ${r.id} props ${r.props.length}`);
     if (r.lights.length < 2) fail(`${tag}: room ${r.id} lights ${r.lights.length}`);
     if (r.role === 'combat' && r.spawns.length !== (r.difficulty < 0.4 ? 1 : 2)) fail(`${tag}: combat waves`);
@@ -75,9 +79,9 @@ function checkZone(z, seed, zi) {
 }
 
 let spawnDoorMin = Infinity, spawnRelaxed = 0;
-const roleTotals = [{}, {}, {}], shortTotals = [0, 0, 0];
+const roleTotals = D.ZONE_CFG.map(() => ({})), shortTotals = D.ZONE_CFG.map(() => 0);
 const t0 = performance.now();
-for (let zi = 0; zi < 3; zi++) {
+for (let zi = 0; zi < D.ZONE_CFG.length; zi++) {
   // warm-up
   for (let w = 0; w < 5; w++) D.generate(9999 + w, zi);
   const hist = {}, fails = {};
@@ -109,14 +113,15 @@ function ascii(z) {
   const ch = { [T.VOID]: ' ', [T.FLOOR]: '.', [T.WALL]: '#', [T.PILLAR]: 'o', [T.WATER]: '~', [T.CORRIDOR]: ',' };
   for (let y = 0; y < H; y++) { const row = []; for (let x = 0; x < W; x++) row.push(ch[z.tiles[y * W + x]]); g.push(row); }
   for (const e of z.edges) if (e.gate) for (const [x, y] of e.gate) g[y][x] = '+';
-  const mark = { start: 'S', exit: 'E', boss: 'E', treasure: 'T', heal: 'H', elite: 'X' };
+  const mark = { start: 'S', exit: 'E', boss: 'E', treasure: 'T', heal: 'H', elite: 'X', shop: '$', secret: '?' };
+  if (z.secretWall) for (const [x, y] of z.secretWall.cells) g[y][x] = '%';
   for (const r of z.rooms) {
     for (const tr of r.traps) g[tr.y][tr.x] = '^';
     if (mark[r.role]) g[r.cy][r.cx] = mark[r.role];
   }
   return g.map(r => r.join('').replace(/\s+$/, '')).join('\n');
 }
-for (let zi = 0; zi < 3; zi++) {
+for (let zi = 0; zi < D.ZONE_CFG.length; zi++) {
   const z = D.generate(1, zi);
   console.log(`\n=== seed 1 zone ${zi} (${z.W}x${z.H}, attempts ${z.attempts}) ===`);
   console.log(ascii(z));

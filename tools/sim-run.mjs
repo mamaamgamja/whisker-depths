@@ -23,10 +23,10 @@ function makeGame(seed) {
   g.ui = {
     updateHud() {}, toast() {}, bossIntro() {}, showDeath() { g._dead = true; }, showVictory() { g._won = true; g.state = 'victory'; }, endingCutscene() { g._won = true; },
     zoneCard(z, cb) { cb(); }, fade(cb) { cb(); },
-    showChoices(title, opts, cb) { picks.push(opts.map(o => o.title).join('|')); cb(0); },
+    showChoices(title, opts, cb) { picks.push(opts.map(o => o.title).join('|')); if (opts.some(o => o.legend) && !title.includes('상점')) g.legendOffers = (g.legendOffers || 0) + 1; cb(0); },
   };
   g.newRun(seed); g.state = 'play';
-  g.hits = [0, 0, 0]; const hp0 = g.hurtPlayer.bind(g); g.hurtPlayer = (...a) => { const p = g.player; if (p.roll.t <= 0 && g.time - (g._lastHit || -9) > 0.9) { g._lastHit = g.time; g.hits[g.zoneIndex]++; } return hp0(...a); };
+  g.hits = WD.ZONES.map(() => 0); const hp0 = g.hurtPlayer.bind(g); g.hurtPlayer = (...a) => { const p = g.player; if (p.roll.t <= 0 && g.time - (g._lastHit || -9) > 0.9) { g._lastHit = g.time; g.hits[g.zoneIndex]++; } return hp0(...a); };
   g.dev.god = true; // bot skill is not under test; traversal + systems are
   return { g, picks };
 }
@@ -40,7 +40,7 @@ function bfsPath(g, tx, ty) {
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx;
       if (prev[j] !== -1 || g.blocked(nx, ny, false)) continue;
-      if (stairs && nx === stairs.x && ny === stairs.y) continue; // don't descend by accident
+      if (stairs && Math.abs(nx - stairs.x) <= 1 && Math.abs(ny - stairs.y) <= 1 && Math.max(Math.abs(tx - stairs.x), Math.abs(ty - stairs.y)) > 1) continue; // don't descend by accident
       prev[j] = i; q.push(j);
     }
   }
@@ -90,22 +90,27 @@ function walkTo(g, tx, ty, maxTicks, report) {
   release(g); return 'timeout';
 }
 
+function shopIds(g) { const i = g.Z.rooms.findIndex(r => r.role === 'shop'); g.stockShop(i); const o = g.rooms[i].stock.map(w => w.u ? w.u.id : 'heal'); g.rooms[i].stock = null; return o; }
+const LAST = WD.ZONES.length - 1;
 const N = Number(process.argv[2] || 12);
-const seeds = []; for (let i = 1; i <= N; i++) seeds.push(i % 3 === 0 ? `cat-${i}` : i * 7919);
-let fails = 0; const t0 = Date.now();
+const START = Number(process.argv[3] || 1); // sim-run.mjs <count> [first index]: run ranges in parallel
+const seeds = []; for (let i = START; i < START + N; i++) seeds.push(i % 3 === 0 ? `cat-${i}` : i * 7919);
+let fails = 0; const totals = []; const t0 = Date.now();
 for (const seed of seeds) {
   const rep = { seed, zones: [] };
   const { g, picks } = makeGame(seed);
   // determinism probe: fresh game same seed -> identical zone 0 tiles, spawns, reward offers
   const { g: g2 } = makeGame(seed);
   const same = Buffer.from(g.Z.tiles).equals(Buffer.from(g2.Z.tiles)) && JSON.stringify(g.Z.rooms.map(r => r.spawns)) === JSON.stringify(g2.Z.rooms.map(r => r.spawns))
+    && JSON.stringify(g.Z.secretWall) === JSON.stringify(g2.Z.secretWall) && JSON.stringify(shopIds(g)) === JSON.stringify(shopIds(g2))
     && JSON.stringify(g.Z.rooms.map(r => g.rewardChoices(r, false).map(u => u.id))) === JSON.stringify(g2.Z.rooms.map(r => g2.rewardChoices(r, false).map(u => u.id)));
   rep.deterministic = same;
   let ok = same;
-  for (let z = 0; z < 3; z++) {
+  for (let z = 0; z <= LAST; z++) {
     const Z = g.Z, zr = { zone: z, rooms: Z.rooms.length, valid: Z.valid, visited: 0, cleared: 0, results: {} };
     // visit rooms nearest-first (BFS order), exit/boss last
-    const order = Z.rooms.filter(r => r.role !== 'start' && r.role !== 'exit' && r.role !== 'boss');
+    const order = Z.rooms.filter(r => !['start', 'exit', 'boss', 'secret', 'shop'].includes(r.role));
+    const T0 = g.stats.time, S0 = g.player.shardsTotal, H0 = g.hits[z];
     const last = Z.rooms.find(r => r.role === 'exit' || r.role === 'boss');
     const todo = order.slice();
     while (todo.length) {
@@ -119,18 +124,36 @@ for (const seed of seeds) {
       walkTo(g, r.cx2, r.cy2, 600, zr);
       if (g.rooms[r.id].visited) zr.visited++;
     }
+    // secret room: stand by the cracked wall, pulse, walk in (nothing in the map says it is there)
+    if (g.secret) {
+      const s = g.secret; let near = null, bd = 1e9;
+      for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) { const tx = Math.floor(s.x / TS) + x, ty = Math.floor(s.y / TS) + y; if (g.inb(tx, ty) && g.Z.roomId[ty * g.W + tx] === s.host && g.walkable(tx, ty)) { const q = Math.hypot((tx + .5) * TS - s.x, (ty + .5) * TS - s.y); if (q < bd) { bd = q; near = [tx, ty]; } } }
+      const hidden = !bfsPath(g, Z.rooms[s.room].cx, Z.rooms[s.room].cy);
+      if (near) walkTo(g, near[0], near[1], 60 * 60, zr);
+      for (let t = 0; t < 60 * 9 && !s.open; t++) { if (g.player.pulse.cd <= 0) g.input.pressed.KeyL = true; g.update(); }
+      walkTo(g, Z.rooms[s.room].cx, Z.rooms[s.room].cy, 60 * 40, zr); for (let t = 0; t < 120; t++) { steerTo(g, (Z.rooms[s.room].cx + .5) * TS, (Z.rooms[s.room].cy + .5) * TS); g.update(); } release(g);
+      zr.secret = (hidden || s.open) && s.open && g.rooms[s.room].chestOpen ? 'ok' : 'FAILED'; if (zr.secret !== 'ok') { ok = false; if (process.env.SIMDEBUG) console.log('SECRET z' + z, JSON.stringify({ hidden, open: s.open, chest: g.rooms[s.room].chestOpen, near, cells: s.cells, host: [s.host, Z.rooms[s.host].role], cur: g.curRoom, p: [g.player.x / 16, g.player.y / 16], cd: g.player.pulse.cd, zi: g.zoneIndex, st: g.state })); }
+    }
+    // shop last, with the zone's income: try every stand (most expensive first)
+    { const i = Z.rooms.findIndex(r => r.role === 'shop'), r = Z.rooms[i]; zr.shardsAtShop = g.player.shards; const b0 = g.stats.bought || 0;
+      const [sx, sy] = g.nearestFloor((r.cx + .5) * TS, (r.cy + 3.5) * TS, i).map(v => Math.floor(v / TS)); walkTo(g, sx, sy, 60 * 120, zr);
+      g.rooms[i].visited = true; for (const it of (g.rooms[i].stock || []).slice().sort((a, b) => b.price - a.price)) { walkTo(g, Math.floor(it.x / TS), Math.floor(it.y / TS), 900, zr); for (let t = 0; t < 40 && it.away && !it.sold; t++) { steerTo(g, it.x, it.y); g.update(); } release(g); walkTo(g, Math.floor(it.x / TS), Math.floor(it.y / TS) + 2, 600, {}); }
+      zr.bought = (g.stats.bought || 0) - b0; if (process.env.SIMDEBUG && !zr.bought) console.log('SHOP z' + z, JSON.stringify({ cur: g.curRoom, i, p: [g.player.x / 16, g.player.y / 16], sh: g.player.shards, stock: (g.rooms[i].stock || []).map(w => [w.u?.id || 'heal', w.price, w.sold, w.away, w.x / 16, w.y / 16]) }));
+      if (!g.rooms[i].stock) ok = false; }
     // final room
     const before = g.zoneIndex, rooms0 = g.rooms;
     const sc = () => { zr.cleared = rooms0.filter(r => r.cleared).length; zr.shortcutsOpened = g.shortcuts.filter(s => s.open).length + '/' + g.shortcuts.length; };
     sc();
     const lf = g.nearestFloor((last.cx + 0.5) * TS, (last.cy - 1.5) * TS, last.id).map(v => Math.floor(v / TS));
-    const res = walkTo(g, lf[0], lf[1], 60 * 120, zr);
+    const F0 = g.stats.time, res = walkTo(g, lf[0], lf[1], 60 * 120, zr);
     zr.results['final:' + res] = 1;
     for (let t = 0; t < 60 * 240 && !rooms0[last.id].cleared && !g.bell; t++) { if (!fightTick(g, t)) steerTo(g, (last.cx + 0.5) * TS, (last.cy - 1.5) * TS); g.update(); }
     if (g.zoneIndex === before) { const k = g.pickups.find(q => q.kind === 'reward'); if (k) walkTo(g, Math.floor(k.x / TS), Math.floor(k.y / TS), 600, zr); sc(); } // grab the guardian's reward orb
+    zr.guard = `${last.spawns[0][0].type} ${Math.round(g.stats.time - F0)}s`; zr.time = Math.round(g.stats.time - T0); zr.shards = g.player.shardsTotal - S0; zr.hits = g.hits[z] - H0;
+    if (process.env.SIMDEBUG && !rooms0[last.id].cleared && !g.bell) console.log('GUARD', JSON.stringify({ z, res, cur: g.curRoom, p: [g.player.x / 16, g.player.y / 16], ents: g.entities.map(e => [e.type, e.state, e.hp, e.x / 16, e.y / 16]), room: [last.x, last.y, last.w, last.h] }));
     zr.cleared = rooms0.filter(r => r.cleared).length; zr.visited += 1;
     rep.zones.push(zr);
-    if (z < 2) {
+    if (z < LAST) {
       const st = last.stairs;
       if (g.zoneIndex === before) walkTo(g, st.x, st.y, 60 * 30, zr);
       for (let t = 0; t < 30 && g.zoneIndex === before; t++) { steerTo(g, (st.x + 0.5) * TS, (st.y + 0.5) * TS); g.update(); }
@@ -148,8 +171,12 @@ for (const seed of seeds) {
     delete zr.results;
   }
   rep.time = g.stats.time.toFixed(0) + 's'; rep.kills = g.stats.kills; rep.picks = picks.length; rep.upgrades = Object.keys(g.player.up).length;
-  rep.hitsTakenPerZone = g.hits; rep.ok = ok; if (!ok) fails++;
+  rep.legends = WD.LEGENDS.filter(u => g.player.up[u.id]).length; rep.legendOffers = g.legendOffers || 0; rep.secrets = g.stats.secrets || 0; rep.bought = g.stats.bought || 0;
+  totals.push(rep); rep.ok = ok; if (!ok) fails++;
   console.log(JSON.stringify(rep));
 }
 console.log(`\n${seeds.length - fails}/${seeds.length} full runs completed (${((Date.now() - t0) / 1000).toFixed(1)}s wall)`);
+const avg = f => (totals.reduce((a, t) => a + f(t), 0) / totals.length).toFixed(1);
+WD.ZONES.forEach((Z, z) => console.log(`zone ${z + 1} ${Z.id}: time ${avg(t => t.zones[z]?.time || 0)}s, shards ${avg(t => t.zones[z]?.shards || 0)}, at shop ${avg(t => t.zones[z]?.shardsAtShop || 0)}, bought ${avg(t => t.zones[z]?.bought || 0)}, hits ${avg(t => t.zones[z]?.hits || 0)}, guard ${avg(t => parseFloat((t.zones[z]?.guard || '0 0').split(' ')[1]) || 0)}s`));
+console.log(`run time ${avg(t => parseFloat(t.time))}s, upgrades ${avg(t => t.upgrades)}, legends owned ${avg(t => t.legends)} offered ${avg(t => t.legendOffers)}, secrets ${avg(t => t.secrets)}`);
 process.exit(fails ? 1 : 0);

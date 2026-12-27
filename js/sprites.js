@@ -415,7 +415,48 @@
   def('owl_small', 12, 12, cv => { cv.ell(6, 7, 5, 4.5, 'Z'); cv.ell(6, 8, 3, 3, '2'); cv.rect(3, 5, 2, 1, 'k'); cv.rect(7, 5, 2, 1, 'k'); cv.px(6, 7, '4'); cv.rect(1, 2, 2, 2, 'z'); cv.rect(9, 2, 2, 2, 'z'); cv.outline('k'); }, { ox: 6, oy: 11, bevel: 3 });
   def('moonbell', 12, 13, cv => { cv.ell(6, 7, 5, 5, '5'); cv.rect(1, 9, 10, 2, '5'); cv.rect(5, 0, 2, 3, '4'); cv.px(6, 11, '4'); cv.recolor((x, y) => x < 4 && y > 5 && y < 9, 'y'); cv.outline('k'); }, { ox: 6, oy: 12, bevel: 3 });
 
+  // Mushroom folk (greenhouse): stubby body under a wide cap; cap squashes on wind-up
+  ['shroom_0', 'shroom_1'].forEach((n, f) => def(n, 17, 17, cv => {
+    cv.ell(8.5, 12.5, 3.8, 3.8, 'W'); cv.rect(5, 15, 2, 1, 'x'); cv.rect(10, 15, 2, 1, 'x');
+    const cy = f ? 8 : 6.5, ry = f ? 3.6 : 5; cv.ell(8.5, cy, 7.4, ry, 'N'); cv.recolor((x, y, c) => y > cy + 1.5 && c.isCol(x, y, 'N'), '#7a2a54');
+    [[5, 5], [9, 3], [12, 6], [8, 7]].forEach(([x, y]) => { cv.px(x, y + (f ? 2 : 0), 'n2'); cv.px(x + 1, y + (f ? 2 : 0), 'n2'); });
+    cv.px(7, 12, 'k'); cv.px(10, 12, 'k'); cv.px(8, 14, 'k'); cv.px(9, 14, 'k'); cv.outline('k');
+  }, { ox: 8, oy: 16, bevel: 4 }));
+  // Clockwork mouse (clocktower): brass wedge with a turning key
+  def('tick_body', 13, 9, cv => { cv.ell(6.5, 5, 5.8, 3.4, 'T'); cv.ell(5.5, 4, 3.4, 1.6, 'J'); cv.recolor((x, y) => y > 6, 'X'); cv.px(4, 5, 'k'); cv.px(8, 5, 'k'); cv.outline('k'); }, { ox: 6, oy: 8, bevel: 3 });
+  def('tick_head', 8, 7, cv => { cv.ell(3.5, 3.5, 3, 2.6, 'J'); cv.ell(2, 1.5, 1.4, 1.4, 'T'); cv.px(4, 3, 'c2'); cv.px(5, 3, 'c2'); cv.px(6, 4, 'X'); cv.outline('k'); }, { ox: 2, oy: 6, bevel: 2 });
+  def('tick_key0', 7, 7, cv => { cv.rect(3, 3, 1, 4, 'X'); cv.ell(2, 2, 1.6, 1.6, 'J'); cv.ell(5.2, 2, 1.6, 1.6, 'J'); cv.outline('k'); }, { ox: 3, oy: 6, bevel: 1 });
+  def('tick_key1', 7, 7, cv => { cv.rect(3, 1, 1, 6, 'J'); cv.outline('k'); }, { ox: 3, oy: 6, bevel: 1 });
+  // --- minibosses
+  // Rat King: the brute's bulk under a moth-eaten red cape, crooked crown of cutlery
+  def('king_body', 28, 20, cv => { cv.ell(14, 11, 13, 8.5, 's'); cv.ell(10, 8, 9, 5.5, '#8a2f3a'); cv.recolor((x, y, c) => y > 15 && c.isCol(x, y, 's'), 'r'); for (let x = 2; x < 19; x += 2) cv.px(x, 13 + (x % 4 ? 0 : 1), '#8a2f3a'); for (let x = 5; x < 17; x += 4) cv.px(x, 7, 'e'); cv.ell(20, 13, 4, 4, 't'); cv.outline('k'); }, { ox: 14, oy: 20, bevel: 5 });
+  def('king_head', 18, 17, cv => {
+    cv.ell(7.5, 11, 7, 5.2, 's'); cv.rect(12, 10, 5, 4, 't'); cv.px(17, 12, 'p'); cv.ell(3, 6.5, 2.4, 2.4, 'p'); cv.px(9, 9, 'R'); cv.px(10, 9, 'R'); cv.px(8, 8, 'k'); cv.px(9, 8, 'k'); cv.px(10, 8, 'k'); cv.rect(13, 14, 1, 2, 'W'); cv.rect(15, 14, 1, 2, 'W');
+    cv.rect(4, 4, 8, 2, 'y'); [4, 7, 11].forEach((x, i) => cv.rect(x, 1 + (i === 1 ? 0 : 1), 1, 3, 'y')); cv.px(7, 0, 'H'); cv.outline('k');
+  }, { ox: 5, oy: 15, bevel: 4 });
+  // Mole King: velvet barrel body, huge pink digging claws, star nose, miner's crown with a lamp
+  def('mole_body', 30, 24, cv => { cv.ell(15, 13, 13.5, 10.5, 'E'); cv.ell(15, 17, 8.5, 6.5, 'V'); cv.recolor((x, y, c) => y > 20 && c.isCol(x, y, 'E'), 'D'); for (let i = 0; i < 9; i++) cv.px(4 + ((i * 7) % 22), 6 + ((i * 5) % 9), 'D'); cv.rect(5, 13, 20, 2, '#6a2c3a'); cv.rect(13, 12, 4, 4, 'y'); cv.outline('k'); }, { ox: 15, oy: 23, bevel: 6 });
+  def('mole_head', 24, 20, cv => {
+    cv.ell(12, 12, 9.5, 7, 'E'); cv.ell(12, 14.5, 5.5, 4, 'V'); [[12, 12], [10, 13], [14, 13], [9, 15], [15, 15], [11, 16], [13, 16]].forEach(([x, y]) => cv.px(x, y, 'p')); cv.rect(11, 13, 3, 3, '#ff8fa8');
+    cv.rect(5, 10, 3, 1, 'k'); cv.rect(16, 10, 3, 1, 'k'); cv.rect(11, 17, 1, 2, 'W'); cv.rect(13, 17, 1, 2, 'W');
+    cv.rect(5, 4, 14, 3, 'y'); [5, 9, 14, 18].forEach(x => cv.rect(x, 1, 1, 3, 'y')); cv.ell(12, 4, 2.4, 2.4, 'F', 1); cv.outline('k');
+  }, { ox: 12, oy: 18, bevel: 4 });
+  def('mole_claw', 12, 13, cv => { cv.ell(6, 5, 4.6, 4.4, 'p'); for (let i = 0; i < 4; i++) { cv.rect(2 + i * 2, 8, 1, 4 - (i === 0 || i === 3 ? 1 : 0), 'W'); } cv.recolor((x, y, c) => y < 3 && c.isCol(x, y, 'p'), 'E'); cv.outline('k'); }, { ox: 6, oy: 2, bevel: 3 });
+  def('molehill', 26, 12, cv => { cv.ell(13, 8, 12, 4.2, 'D'); cv.ell(13, 6.5, 8.5, 4, 'E'); [[6, 4], [18, 3], [12, 2], [3, 8], [22, 7]].forEach(([x, y]) => cv.rect(x, y, 2, 2, 'V')); cv.outline('k'); }, { ox: 13, oy: 9, bevel: 4 });
+  // Candelabra giant: iron stem, three branches, melted-wax face
+  def('candel_body', 26, 32, cv => { cv.rect(11, 8, 5, 17, '7'); cv.rect(12, 8, 1, 17, '8'); cv.ell(13, 27, 9.5, 4.5, '7'); cv.ell(13, 25.5, 6, 2.4, '8'); cv.ell(13, 13, 6.5, 6.5, 'W'); cv.recolor((x, y, c) => y > 16 && c.isCol(x, y, 'W'), 'w'); [8, 11, 15, 18].forEach((x, i) => cv.rect(x, 17, 1, 3 + (i % 2) * 2, 'W')); cv.rect(9, 11, 3, 2, 'k'); cv.rect(15, 11, 3, 2, 'k'); cv.px(10, 12, 'f'); cv.px(16, 12, 'f'); cv.rect(11, 16, 5, 1, 'k'); cv.outline('k'); }, { ox: 13, oy: 31, bevel: 4 });
+  def('candel_arm', 14, 17, cv => { cv.rect(0, 12, 9, 3, '7'); cv.rect(8, 9, 3, 6, '7'); cv.rect(6, 8, 7, 2, '8'); cv.rect(8, 1, 3, 7, 'W'); cv.rect(8, 6, 1, 3, 'w'); cv.outline('k'); }, { ox: 0, oy: 13, bevel: 2 });
+  // Clockwork cuckoo: a flying clock house with a glowing dial and brass wings
+  def('cuckoo_body', 30, 30, cv => {
+    cv.rect(5, 11, 20, 16, 'B'); for (let y = 0; y < 11; y++) cv.rect(15 - y - 3, y + 1, y * 2 + 6, 1, y % 3 ? '#40566c' : '#5a748c'); cv.rect(5, 25, 20, 2, 'T'); cv.rect(5, 11, 2, 16, 'A'); cv.rect(23, 11, 2, 16, 'A');
+    cv.ell(15, 18, 7, 7, 'T'); cv.ell(15, 18, 5.6, 5.6, 'c2', 1); [[15, 13], [15, 22], [10, 18], [19, 18]].forEach(([x, y]) => cv.px(x, y, 'k')); cv.rect(15, 15, 1, 4, 'k'); cv.rect(15, 18, 3, 1, 'k'); cv.outline('k');
+  }, { ox: 15, oy: 29, bevel: 4 });
+  def('cuckoo_head', 13, 11, cv => { cv.ell(6, 5.5, 5, 4.4, 'J'); cv.rect(5, 0, 2, 2, 'T'); cv.px(4, 4, 'k'); cv.px(8, 4, 'k'); cv.rect(5, 6, 3, 3, '4'); cv.outline('k'); }, { ox: 6, oy: 10, bevel: 3 });
+  def('cuckoo_wing', 18, 13, cv => { cv.ell(8, 5, 8, 4.6, 'T'); for (let i = 0; i < 5; i++) { cv.rect(2 + i * 3, 5, 2, 7 - (i % 2), 'J'); cv.px(2 + i * 3, 4, 'X'); } cv.outline('k'); }, { ox: 1, oy: 4, bevel: 2 });
+
   // ---------------------------------------------------------------- projectiles & fx
+  def('proj_spore', 6, 6, cv => { cv.ell(3, 3, 2.5, 2.5, 'Q', 1); cv.px(2, 2, 'S'); cv.outline('N'); }, { ox: 3, oy: 3, normal: 'flat' });
+  def('proj_dirt', 7, 7, cv => { cv.ell(3.5, 3.5, 3, 3, 'V'); cv.px(2, 2, 't'); cv.px(4, 4, 'E'); cv.px(3, 5, 'E'); cv.outline('k'); }, { ox: 3, oy: 3, bevel: 2 });
   def('proj_drop', 6, 6, cv => { cv.ell(3, 3, 2.5, 2.5, 'o', 1); cv.px(2, 2, 'O'); cv.outline('m'); }, { ox: 3, oy: 3, normal: 'flat' });
   def('proj_ember', 6, 6, cv => { cv.ell(3, 3, 2.5, 2.5, 'f', 1); cv.ell(3, 3, 1.2, 1.2, 'F', 1); }, { ox: 3, oy: 3, normal: 'flat' });
   def('proj_feather', 9, 5, cv => { cv.rect(0, 2, 9, 1, '1', 1); cv.rect(2, 1, 6, 3, '2', 1); cv.px(8, 2, '3'); }, { ox: 4, oy: 2, normal: 'flat' });
@@ -435,14 +476,15 @@
 
   // ---------------------------------------------------------------- environment per zone
   const T = 16;
-  WD.ZONES.forEach((Z, zi) => {
+  WD.ZONES.forEach((Z, order) => {
+    const zi = { cistern: 0, foundry: 1, archive: 2, greenhouse: 3, clocktower: 4 }[Z.id]; // which material recipe
     const F = Z.floor, Wc = Z.wall;
     // Floors are deliberately darker and calmer than actors: 3 tones of the zone ramp, seams carry
     // the material read, no painted edge highlights (the height-normal derives form from value).
     // Every variant shares the same seam lattice so random variants tile seamlessly.
     const mix = (a, b, t) => { const A = rgbOf(a), B = rgbOf(b); return [0, 1, 2].map(i => Math.round(A[i] + (B[i] - A[i]) * t)); };
     for (let v = 0; v < 4; v++) {
-      def(`floor${zi}_${v}`, T, T, cv => {
+      def(`floor${order}_${v}`, T, T, cv => {
         if (zi === 0) {
           // WET STONE: 16x8 flagstones in running bond, per-slab tone, damp dark blotches, moss in seams
           for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
@@ -467,6 +509,25 @@
           if (v === 1) { const wax = mix('x', F[1], 0.55); cv.ell(10.5, 9.5, 1.6, 1.1, wax); cv.px(8, 10, wax); } // wax spatter
           if (v === 2) { const soot = mix(F[0], '#000000', 0.25); for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) if (Math.hypot(x - 6, y - 7) < 4.5 + hash2(x, y, 3) * 1.5) cv.px(x, y, mix(cv.isCol(x, y, F[0]) ? soot : F[0], F[1], 0.25)); }
           if (v === 3) { cv.px(10, 5, F[0]); cv.px(11, 6, F[0]); cv.px(11, 7, F[0]); }
+        } else if (zi === 3) {
+          // DAMP SOIL: clumped earth, stepping planks between beds, mycelium threads
+          for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
+            const clump = hash2(x >> 1, y >> 1, v * 5 + 31), n = hash2(x, y, v + 61);
+            cv.px(x, y, clump < 0.2 ? mix(F[0], F[1], 0.4) : n < 0.05 ? mix(F[2], F[3], 0.3) : mix(F[1], F[2], clump * 0.45));
+          }
+          if (v === 1) [[2, 4], [3, 5], [4, 5], [5, 6], [6, 6], [7, 7], [8, 7], [5, 4], [9, 6]].forEach(([x, y]) => cv.px(x, y, mix('Q', F[1], 0.72))); // mycelium
+          if (v === 2) { for (let y = 5; y < 11; y++) for (let x = 0; x < T; x++) cv.px(x, y, mix('A', F[1], y === 5 || y === 10 ? 0.75 : 0.45 + hash2(x >> 2, y, 7) * 0.15)); cv.px(3, 7, F[0]); cv.px(12, 8, F[0]); } // plank
+          if (v === 3) { [[4, 10], [10, 4], [12, 11]].forEach(([x, y]) => { cv.px(x, y, mix(Z.moss, F[1], 0.25)); cv.px(x + 1, y, mix(Z.moss, F[1], 0.4)); cv.px(x, y - 1, mix(Z.moss, F[1], 0.4)); }); }
+        } else if (zi === 4) {
+          // FROSTED SLATE: 16px plates with brass seams rivets and frost creeping from the joints
+          for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
+            const edge = Math.min(x, y, T - 1 - x, T - 1 - y), fr = edge < 3 && hash2(x, y, v + 71) < 0.28 - edge * 0.08;
+            cv.px(x, y, fr ? mix(Z.moss, F[2], 0.72) : hash2(x, y, v + 5) < 0.05 ? mix(F[0], F[1], 0.5) : mix(F[1], F[2], hash2(x >> 3, y >> 3, v) * 0.35));
+          }
+          for (let i = 0; i < T; i++) { cv.px(i, 15, F[0]); cv.px(15, i, F[0]); }
+          cv.px(1, 1, mix(Z.accent, F[1], 0.5)); cv.px(13, 13, mix(Z.accent, F[1], 0.5));
+          if (v === 2) for (let i = 0; i < 7; i++) cv.px(3 + i, 4 + ((i * 3) >> 2), F[0]);
+          if (v === 3) for (let a = 0; a < 40; a++) { const an = a / 40 * Math.PI * 2; cv.px(7.5 + Math.cos(an) * 4.5, 7.5 + Math.sin(an) * 4.5, mix(Z.accent, F[1], 0.62)); } // inlaid cog ring
         } else {
           // PARQUET: 8x8 basket weave of 4px planks, alternate cell grain direction, star inlay
           for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
@@ -488,7 +549,7 @@
       }, { normal: 'height', strength: 1.2, ox: 0, oy: 0 });
     }
     // corridor floor: darker, worn, still zone material (gravel / ash / runner rug)
-    def(`corr${zi}`, T, T, cv => {
+    def(`corr${order}`, T, T, cv => {
       for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
         const n = hash2(x, y, zi * 13 + 99);
         cv.px(x, y, n < 0.22 ? F[0] : mix(F[0], F[1], 0.55 + hash2(x >> 1, y >> 1, zi) * 0.3));
@@ -496,7 +557,7 @@
       if (zi === 2) for (let i = 0; i < T; i++) { cv.px(i, 2, mix(Z.accent, F[0], 0.7)); cv.px(i, 13, mix(Z.accent, F[0], 0.7)); }
     }, { normal: 'height', ox: 0, oy: 0 });
     // wall face (visible vertical side, faces camera); 3 variants (v0 ~60% of faces)
-    for (let v = 0; v < 3; v++) def(`wface${zi}_${v}`, T, T, cv => {
+    for (let v = 0; v < 3; v++) def(`wface${order}_${v}`, T, T, cv => {
       if (zi === 0) {
         // WET STONE blocks 8x5, damp streaks running down, moss/drip variants
         for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
@@ -520,6 +581,23 @@
         const drips = v === 0 ? [[5, 3]] : v === 1 ? [[2, 6], [3, 4], [9, 9], [10, 5], [13, 3]] : [[12, 5]];
         drips.forEach(([x, l]) => { for (let y = 0; y < l; y++) cv.px(x, y, wax); cv.px(x, l, waxD); if (l > 4) { cv.px(x + 1, 0, wax); cv.px(x + 1, 1, wax); } });
         if (v === 2) for (let y = 3; y < 12; y++) cv.px(6 + (y % 3 === 0 ? 1 : 0), y, Wc[0]); // crack
+      } else if (zi === 3) {
+        // GLASSHOUSE: mossy timber frame around dirty panes, vines hang from the lip
+        for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
+          const frame = x === 0 || x === 15 || x === 7 || x === 8 || y === 10 || y < 2;
+          cv.px(x, y, y > 10 ? mix('A', Wc[1], 0.55 + hash2(x >> 2, y, v) * 0.2) : frame ? mix('B', Wc[1], 0.6) : mix(Wc[3], '#3c6a62', 0.25 + hash2(x + y, v, 8) * 0.25));
+        }
+        for (let x = 0; x < T; x++) cv.px(x, 15, Wc[0]);
+        const vines = v === 0 ? [[3, 4]] : v === 1 ? [[2, 8], [5, 5], [11, 10], [13, 6]] : [[10, 7]];
+        vines.forEach(([x, l]) => { for (let y = 0; y < l; y++) { cv.px(x + ((y >> 1) % 2), y, mix(Z.moss, Wc[1], 0.2)); if (y % 3 === 1) cv.px(x + 2, y, mix(Z.moss, Wc[2], 0.1)); } });
+        if (v === 2) { cv.rect(3, 8, 3, 1, 'N'); cv.px(4, 7, 'n2'); cv.px(4, 9, 'W'); } // bracket mushroom
+      } else if (zi === 4) {
+        // CLOCKWORK WALL: slate panels, brass pipe line, frost on the lower edge
+        for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) cv.px(x, y, mix(Wc[2], Wc[3], hash2(x >> 3, y >> 2, v + 4) * 0.4));
+        for (let y = 0; y < T; y++) { cv.px(0, y, Wc[1]); cv.px(8, y, Wc[1]); }
+        for (let x = 0; x < T; x++) { cv.px(x, 3, mix('T', Wc[2], 0.4)); cv.px(x, 4, mix('X', Wc[2], 0.3)); cv.px(x, 15, Wc[0]); if (hash2(x, v, 19) < 0.6) cv.px(x, 14, mix(Z.moss, Wc[2], 0.5)); }
+        if (v === 1) { for (let a = 0; a < 40; a++) { const an = a / 40 * Math.PI * 2, rr = a % 5 < 2 ? 4.6 : 3.6; cv.px(8 + Math.cos(an) * rr, 9.5 + Math.sin(an) * rr, mix('T', Wc[2], 0.2)); } cv.px(8, 9, 'J'); cv.px(8, 8, 'X'); cv.px(9, 9, 'X'); }
+        if (v === 2) [[3, 5], [4, 3], [11, 6], [13, 4]].forEach(([x, l]) => { for (let y = 5; y < 5 + l; y++) cv.px(x, y, mix(Z.moss, Wc[2], 0.35)); }); // icicles
       } else {
         if (v === 0) {
           // panelled wainscot under a dim patterned wallpaper band
@@ -547,21 +625,23 @@
         }
       }
     }, { normal: 'face', detail: 0.5, ox: 0, oy: 0 });
-    def(`wcap${zi}`, T, T, cv => {
+    def(`wcap${order}`, T, T, cv => {
       for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) cv.px(x, y, hash2(x, y, zi + 40) < 0.15 ? Wc[0] : Wc[1]);
     }, { normal: 'flat', ox: 0, oy: 0 });
-    def(`wlip${zi}`, T, 3, cv => { for (let x = 0; x < T; x++) { cv.px(x, 0, Wc[3]); cv.px(x, 1, Wc[2]); cv.px(x, 2, Wc[1]); } }, { normal: 'flat', ox: 0, oy: 0 });
+    def(`wlip${order}`, T, 3, cv => { for (let x = 0; x < T; x++) { cv.px(x, 0, Wc[3]); cv.px(x, 1, Wc[2]); cv.px(x, 2, Wc[1]); } }, { normal: 'flat', ox: 0, oy: 0 });
     // pillar: base occupies tile, shaft extends one tile up
-    def(`pillar${zi}`, 16, 28, cv => {
-      const col = zi === 1 ? ['#3b2a22', '#5a4032', '#7a5a46'] : zi === 2 ? ['#2a2650', '#3f3a74', '#5a54a0'] : ['#24323a', '#36505a', '#4f6e78'];
+    def(`pillar${order}`, 16, 28, cv => {
+      const col = zi === 1 ? ['#3b2a22', '#5a4032', '#7a5a46'] : zi === 2 ? ['#2a2650', '#3f3a74', '#5a54a0'] : zi === 3 ? ['#3c2c1c', '#5a4430', '#7a6044'] : zi === 4 ? ['#2a3a4c', '#40566c', '#b88c3a'] : ['#24323a', '#36505a', '#4f6e78'];
       cv.rect(2, 2, 12, 24, col[1]); cv.rect(1, 0, 14, 4, col[2]); cv.rect(1, 22, 14, 5, col[2]);
       for (let y = 5; y < 21; y += 3) cv.rect(4, y, 1, 2, col[0]);
       if (zi === 0) for (let y = 14; y < 22; y++) cv.px(3 + (y % 3), y, Z.moss);
+      if (zi === 3) for (let y = 4; y < 22; y++) cv.px(4 + ((y >> 1) % 8), y, Z.moss);
+      if (zi === 4) { cv.rect(2, 12, 12, 2, 'T'); cv.px(4, 24, Z.moss); cv.px(5, 25, Z.moss); }
       if (zi === 2) { cv.px(8, 10, 'M'); cv.px(8, 11, 'M'); }
       cv.outline('k');
     }, { ox: 8, oy: 27, bevel: 5 });
-    def(`water${zi}_0`, T, T, cv => { for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) cv.px(x, y, hash2(x, y, 3) < 0.1 ? '#2c5a62' : '#163238'); for (let x = 2; x < 7; x++) cv.px(x, 4, '#3f7c84'); for (let x = 9; x < 13; x++) cv.px(x, 11, '#3f7c84'); }, { normal: 'height', strength: 3, ox: 0, oy: 0 });
-    def(`water${zi}_1`, T, T, cv => { for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) cv.px(x, y, hash2(x, y, 4) < 0.1 ? '#2c5a62' : '#163238'); for (let x = 4; x < 9; x++) cv.px(x, 6, '#3f7c84'); for (let x = 8; x < 12; x++) cv.px(x, 12, '#3f7c84'); }, { normal: 'height', strength: 3, ox: 0, oy: 0 });
+    def(`water${order}_0`, T, T, cv => { for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) cv.px(x, y, hash2(x, y, 3) < 0.1 ? '#2c5a62' : '#163238'); for (let x = 2; x < 7; x++) cv.px(x, 4, '#3f7c84'); for (let x = 9; x < 13; x++) cv.px(x, 11, '#3f7c84'); }, { normal: 'height', strength: 3, ox: 0, oy: 0 });
+    def(`water${order}_1`, T, T, cv => { for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) cv.px(x, y, hash2(x, y, 4) < 0.1 ? '#2c5a62' : '#163238'); for (let x = 4; x < 9; x++) cv.px(x, 6, '#3f7c84'); for (let x = 8; x < 12; x++) cv.px(x, 12, '#3f7c84'); }, { normal: 'height', strength: 3, ox: 0, oy: 0 });
   });
 
   // props (decor) — all lit, emissive bits light the room via real lights placed by the generator
@@ -581,6 +661,39 @@
   def('moonwindow', 14, 15, cv => { cv.rect(0, 0, 14, 15, '6'); cv.ell(7, 6, 6, 6, '#9fb6ff', 1); cv.rect(1, 6, 12, 8, '#9fb6ff', 1); cv.rect(6, 0, 2, 15, '6'); cv.rect(0, 7, 14, 1, '6'); cv.ell(9, 4, 2, 2, '#fff4c8', 1); }, { ox: 7, oy: 14, normal: 'flat' });
   def('lantern_c', 7, 9, cv => { cv.rect(1, 1, 5, 7, '7'); cv.rect(2, 2, 3, 5, 'M'); cv.px(3, 0, '6'); cv.outline('k'); }, { ox: 3, oy: 8, bevel: 1 });
 
+  // greenhouse
+  def('mushroom', 11, 12, cv => { cv.rect(4, 6, 3, 6, 'W'); cv.ell(5.5, 4.5, 5, 3.6, 'N'); cv.px(3, 3, 'n2'); cv.px(7, 3, 'n2'); cv.px(5, 5, 'n2'); cv.outline('k'); }, { ox: 5, oy: 11, bevel: 3 });
+  def('fern', 13, 10, cv => { for (let i = 0; i < 6; i++) { const x = 1 + i * 2; for (let y = 0; y < 4 + (i % 3) * 2; y++) cv.px(x + (i < 3 ? -(y >> 2) + 1 : y >> 2), 9 - y, y % 2 ? '#4f8a3a' : '#35652a'); } }, { ox: 6, oy: 9, bevel: 1 });
+  def('pot', 11, 13, cv => { cv.rect(2, 6, 7, 6, '#9a5a3c'); cv.rect(1, 5, 9, 2, '#b06c48'); cv.ell(5.5, 3, 3.5, 2.6, '#4f8a3a'); cv.px(5, 1, 'n2'); cv.px(7, 3, 'n2'); cv.outline('k'); }, { ox: 5, oy: 12, bevel: 2 });
+  def('glowshroom', 11, 13, cv => { cv.rect(2, 8, 2, 4, 'W'); cv.rect(6, 5, 2, 7, 'W'); cv.ell(3, 7, 2.6, 2, '#5fbf4a', 1); cv.ell(7, 4, 3.4, 2.6, '#5fbf4a', 1); cv.px(7, 3, 'Q'); cv.px(8, 4, 'Q'); cv.px(3, 6, 'Q'); cv.outline('k'); }, { ox: 5, oy: 12, bevel: 2 });
+  def('pinkshroom', 11, 13, cv => { cv.rect(4, 6, 3, 6, 'W'); cv.ell(5.5, 4.5, 4.4, 3.2, '#c04a90', 1); cv.px(4, 3, 'n2', 1); cv.px(7, 5, 'n2', 1); cv.px(6, 3, 'n2', 1); cv.outline('k'); }, { ox: 5, oy: 12, bevel: 2 });
+  // clocktower
+  def('gear', 14, 14, cv => { for (let y = 0; y < 14; y++) for (let x = 0; x < 14; x++) { const dx = x - 6.5, dy = y - 6.5, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx); const R = Math.cos(a * 8) > 0 ? 6 : 4.6; if (d < R && d > 1.6) cv.px(x, y, d < 3 ? 'X' : 'T'); } cv.outline('k'); }, { ox: 7, oy: 12, bevel: 2 });
+  def('spring', 8, 11, cv => { for (let y = 1; y < 10; y++) cv.rect(y % 2 ? 1 : 2, y, 5, 1, y % 2 ? 'T' : 'X'); cv.outline('k'); }, { ox: 4, oy: 10, bevel: 1 });
+  def('icicle', 11, 12, cv => { [[1, 6], [4, 10], [7, 8]].forEach(([x, h]) => { for (let y = 0; y < h; y++) cv.rect(x + (y < h * 0.4 ? 1 : 0), 11 - y, y < h * 0.4 ? 1 : (y > h - 3 ? 1 : 2), 1, y % 4 === 3 ? '#cfeaf6' : '#8fc0da'); }); cv.outline('k'); }, { ox: 5, oy: 11, bevel: 2 });
+  def('icecrystal', 9, 14, cv => { cv.map(['....S....', '...ccc...'.replace(/c/g, 'M'), '..MMSMM..', '..MMSMM..', '.MMMSMMM.', '.MMMMMMM.', '..MMMMM..'], 0, 5); cv.recolor((x, y, c) => c.isCol(x, y, 'M'), '#9fdcff'); for (let y = 5; y < 12; y++) for (let x = 0; x < 9; x++) if (cv.get(x, y)) cv.em[y * 9 + x] = 1; cv.rect(1, 12, 7, 2, '#40566c'); cv.outline('k'); }, { ox: 4, oy: 13, bevel: 2 });
+  def('frostlamp', 8, 14, cv => { cv.rect(3, 0, 2, 3, 'X'); cv.rect(1, 3, 6, 2, 'T'); cv.rect(1, 5, 6, 6, 'c2', 1); cv.px(3, 6, 'S'); cv.px(4, 7, 'S'); cv.rect(1, 11, 6, 2, 'T'); cv.outline('k'); }, { ox: 4, oy: 13, bevel: 1 });
+  // secret wall crack, shop, currency
+  def('crack', 16, 16, cv => { [[7, 1], [7, 2], [8, 3], [8, 4], [7, 5], [6, 6], [6, 7], [7, 8], [8, 9], [9, 9], [9, 10], [8, 11], [8, 12], [7, 13], [5, 7], [4, 8], [3, 8], [10, 8], [11, 7], [12, 7], [10, 11], [11, 12]].forEach(([x, y]) => cv.px(x, y, 'k')); [[7, 4], [7, 9], [10, 9], [5, 8]].forEach(([x, y]) => cv.px(x, y, 'J', 1)); }, { ox: 0, oy: 0, normal: 'flat' });
+  def('shard', 7, 8, cv => { cv.map(['..S..', '.MMM.', 'MSMMM', 'MMMMM', '.MMM.', '..M..'], 1, 1); cv.recolor((x, y, c) => c.isCol(x, y, 'M'), '#c8a0ff'); for (let i = 0; i < 56; i++) if (cv.c[i * 4 + 3]) cv.em[i] = 1; cv.outline('k'); }, { ox: 3, oy: 6, normal: 'flat' });
+  def('pedestal', 16, 13, cv => { cv.rect(1, 1, 14, 4, '#8a3a4a'); cv.rect(1, 4, 14, 1, 'y'); cv.rect(3, 5, 10, 6, 'B'); cv.rect(2, 11, 12, 1, 'C'); cv.outline('k'); }, { ox: 8, oy: 12, bevel: 2 });
+  def('ware_attack', 9, 9, cv => { [[2, 6], [4, 7], [6, 6]].forEach(([x, y]) => { for (let i = 0; i < 5; i++) cv.px(x + (i >> 1), y - i, '#ff8a7a', 1); }); cv.outline('k'); }, { ox: 4, oy: 8, normal: 'flat' });
+  def('ware_dodge', 9, 9, cv => { cv.ell(4.5, 4.5, 3.4, 3.4, '#8ad8ff', 1); cv.ell(5.4, 3.8, 1.8, 1.8, 'k'); cv.outline('k'); }, { ox: 4, oy: 8, normal: 'flat' });
+  def('ware_ability', 9, 9, cv => { cv.rect(1, 3, 7, 1, '#b8ff8a', 1); cv.rect(1, 6, 7, 1, '#b8ff8a', 1); cv.px(4, 4, 'p'); cv.px(4, 5, 'p'); cv.outline('k'); }, { ox: 4, oy: 8, normal: 'flat' });
+  def('ware_body', 9, 9, cv => { cv.map(['......y', '.yyy.yy', 'ykyyyyy', '.yyy.yy', '......y'], 1, 2); cv.outline('k'); }, { ox: 4, oy: 8, normal: 'flat' });
+  def('ware_heal', 9, 9, cv => { cv.rect(2, 3, 5, 5, 'e'); cv.rect(3, 1, 3, 2, 'd'); cv.px(4, 5, 'H'); cv.outline('k'); }, { ox: 4, oy: 8, bevel: 1 });
+  // Bori the old guild cat (shopkeeper): cream, round, half-moon glasses, shawl
+  def('bori', 19, 20, cv => {
+    cv.ell(9.5, 14, 8, 5.6, '#c9a678'); cv.ell(9.5, 14.5, 5, 4.6, '#ead8b8'); cv.ell(9.5, 11, 6.6, 2.4, '#5a7a9a'); cv.px(9, 12, 'y'); cv.px(10, 12, 'y');
+    cv.map(['.c......c.', 'cpc....cpc', 'cccccccccc', 'cccccccccc', 'cJJJccJJJc', 'cJkJJJJkJc', 'cJJJppJJJc', '.eeeeeeee.', '..eeeeee..'], 4, 1);
+    cv.recolor((x, y, c) => c.isCol(x, y, 'c'), '#d8b88a'); cv.outline('k');
+  }, { ox: 9, oy: 19, bevel: 4 });
+  // 3x5 digits for prices and the shard counter
+  ['757', '262', '717', '717', '571', '747', '747', '711', '757', '757'].forEach((_, d) => {
+    const G = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '111100111001111', '111100111101111', '111001010010010', '111101111101111', '111101111001111'][d];
+    def('d' + d, 3, 5, cv => { for (let i = 0; i < 15; i++) if (G[i] === '1') cv.px(i % 3, (i / 3) | 0, '#ffffff'); }, { ox: 0, oy: 0, normal: 'flat' });
+  });
+
   // traps (revealed versions only; hidden traps are not drawn)
   def('spike_0', 16, 16, cv => { cv.rect(1, 1, 14, 14, '6'); for (let y = 3; y < 14; y += 4) for (let x = 3; x < 14; x += 4) cv.px(x, y, 'k'); cv.outline('7'); }, { ox: 0, oy: 0, bevel: 1 });
   def('spike_1', 16, 18, cv => { cv.rect(1, 3, 14, 14, '6'); for (let y = 3; y < 14; y += 4) for (let x = 3; x < 14; x += 4) { cv.rect(x, y - 2, 1, 4, '9'); cv.px(x, y - 3, 'S'); } }, { ox: 0, oy: 2, bevel: 1 });
@@ -590,6 +703,11 @@
   def('rune_1', 16, 16, cv => { cv.ell(8, 8, 7, 7, 'L', 1); cv.ell(8, 8, 5, 5, '6'); cv.rect(7, 3, 2, 10, 'L', 1); cv.rect(3, 7, 10, 2, 'L', 1); }, { ox: 0, oy: 0, normal: 'flat' });
   def('fire0', 12, 22, cv => { cv.ell(6, 13, 5, 9, 'f', 1); cv.ell(6, 15, 3, 6, 'F', 1); cv.ell(6, 17, 1.5, 3, 'S', 1); }, { ox: 6, oy: 21, normal: 'flat' });
   def('fire1', 12, 22, cv => { cv.ell(6, 12, 4.5, 10, 'f', 1); cv.ell(6, 15, 2.5, 6, 'F', 1); }, { ox: 6, oy: 21, normal: 'flat' });
+
+  def('spore_0', 16, 16, cv => { cv.ell(8, 9, 6, 5, '#4a3a2a'); cv.ell(8, 8, 4.5, 3.5, 'N'); cv.px(6, 7, 'n2'); cv.px(9, 6, 'n2'); cv.px(10, 9, 'n2'); cv.outline('k'); }, { ox: 0, oy: 0, bevel: 3 });
+  def('spore_1', 16, 16, cv => { cv.ell(8, 8, 7, 7, 'N'); cv.ell(8, 7, 5, 5, 'Q', 1); cv.px(6, 5, 'S'); cv.px(10, 7, 'S'); cv.outline('k'); }, { ox: 0, oy: 0, bevel: 3 });
+  def('steam0', 12, 22, cv => { cv.ell(6, 16, 4.5, 6, 'c2', 1); cv.ell(4, 8, 3, 4, 'c2', 1); cv.ell(8, 4, 2.4, 3, 'c2', 1); cv.ell(6, 17, 2, 4, 'S', 1); }, { ox: 6, oy: 21, normal: 'flat' });
+  def('steam1', 12, 22, cv => { cv.ell(6, 15, 4, 7, 'c2', 1); cv.ell(8, 9, 3, 4, 'c2', 1); cv.ell(4, 4, 2.4, 3, 'c2', 1); cv.ell(6, 17, 2, 4, 'S', 1); }, { ox: 6, oy: 21, normal: 'flat' });
 
   // interactables
   def('gate', 16, 22, cv => { for (let x = 1; x < 16; x += 4) { cv.rect(x, 0, 2, 22, '8'); cv.px(x, 0, '9'); } cv.rect(0, 4, 16, 2, '7'); cv.rect(0, 15, 16, 2, '7'); }, { ox: 0, oy: 6, bevel: 1 });
